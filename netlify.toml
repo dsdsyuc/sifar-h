@@ -1,0 +1,15 @@
+# SIFAR-H · configuración de Netlify
+[build]
+  publish = "public"
+  command = "echo 'Sin compilación: sitio estático + funciones'"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "same-origin"

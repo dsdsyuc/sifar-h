@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIFAR-H O'Horán</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: consola operativa de abasto hospitalario, sobria e institucional
+   IDEA el libro de movimientos de una farmacia hospitalaria: cada pieza entra, sale o se transfiere con responsable
+   PICTURE tablero directivo y, en cada ubicación, su saldo vivo con el kardex
+   COLOUR blanco, guinda #621333/#9B2247 dominante, verde #1E5B4F y oro #A57F2C como semáforo
+   TYPE Noto Sans en todo
+   LAYOUT menú lateral + franja de alerta fija; en teléfono, menú horizontal desplazable arriba */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141112);--panel:light-dark(#faf8f6,#1d191a);--ink:light-dark(#161a1d,#f1ece8);--mut:light-dark(#595959,#b5aeaa);--line:light-dark(#e6e1dc,#3a3335);--g1:light-dark(#621333,#e7a7bd);--g2:light-dark(#9b2247,#d9668b);--ve:light-dark(#1e5b4f,#5cb39f);--oro:light-dark(#a57f2c,#d9b35e);--oro2:light-dark(#f6efd9,#3a3122);--rosa:light-dark(#fff3f3,#2b1a1f);--verdet:light-dark(#f1f8ec,#16241f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Noto Sans",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+.alerta{position:sticky;top:0;z-index:20;background:#621333;color:#fff;display:flex;gap:14px;align-items:center;padding:10px max(2vw,16px);flex-wrap:wrap}
+.alerta b{font-size:17px}
+.alerta .tick{flex:1 1 260px;font-size:13.5px;opacity:.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.alerta button{background:#fff;color:#621333;border:0;border-radius:6px;padding:8px 14px;font-weight:700;min-height:40px;cursor:pointer}
+.pulso{width:10px;height:10px;border-radius:50%;background:#e6d194;flex:none;animation:p 1.6s infinite}
+@keyframes p{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.pulso{animation:none}}
+.modo{font-size:12.5px;padding:6px max(2vw,16px);background:var(--oro2);color:var(--ink);border-bottom:1px solid var(--line)}
+.shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:calc(100% - 60px)}
+nav{border-right:1px solid var(--line);padding:18px 12px;background:var(--panel)}
+nav .marca{font-weight:800;color:var(--g1);font-size:20px;padding:0 10px}
+nav .sub{font-size:12.5px;color:var(--mut);padding:0 10px 14px;border-bottom:1px solid var(--line);margin-bottom:10px}
+nav .grp{font-size:12px;color:var(--mut);padding:12px 10px 4px;font-weight:600}
+nav a{display:flex;justify-content:space-between;align-items:center;padding:9px 10px;border-radius:6px;color:var(--ink);text-decoration:none;font-weight:500;min-height:40px}
+nav a:hover{background:var(--oro2)}
+nav a.on{background:var(--g2);color:#fff}
+nav a .n{font-size:12px;font-weight:700;background:var(--rosa);color:var(--g1);border-radius:10px;padding:1px 8px}
+nav a.on .n{background:#fff}
+.n:empty{display:none}
+main{padding:22px clamp(16px,3vw,40px) 60px;max-width:1300px}
+h1{font-size:clamp(24px,3vw,34px);line-height:1.1;letter-spacing:-.02em;margin:0 0 6px;color:var(--g1);text-wrap:balance}
+h2{font-size:18px;margin:28px 0 10px;color:var(--g1)}
+h2::after{content:"";display:block;width:44px;height:2px;background:var(--oro);margin-top:6px}
+.lead{color:var(--mut);margin:0 0 18px;max-width:78ch}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px 28px;margin:16px 0 8px}
+.kpi .v{font-size:clamp(26px,3.2vw,38px);font-weight:800;line-height:1;letter-spacing:-.02em;white-space:nowrap}
+.kpi .l{font-size:13px;color:var(--mut);margin-top:4px}
+.c-ve{color:var(--ve)}.c-g{color:var(--g2)}.c-g1{color:var(--g1)}.c-oro{color:var(--oro)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+@media(max-width:980px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.barra{display:grid;grid-template-columns:110px minmax(0,1fr) 52px;gap:10px;align-items:center;margin:9px 0;font-size:13.5px}
+.pila{display:flex;height:24px;border-radius:4px;overflow:hidden;background:var(--line)}
+.pila span{display:block;height:100%}
+.leyenda{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--mut);margin-top:8px}
+.leyenda i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.s-crit{background:#621333}.s-rojo{background:#9b2247}.s-am{background:#a57f2c}.s-ve{background:#1e5b4f}
+.heat{display:grid;grid-template-columns:minmax(120px,1.5fr) repeat(3,minmax(68px,.5fr)) minmax(80px,.8fr);font-size:13px;border-top:1px solid var(--line)}
+.heat>div{padding:6px 8px;border-bottom:1px solid var(--line);display:flex;align-items:center}
+.heat .h{font-weight:700;color:var(--mut);font-size:12px}
+.heat .num{justify-content:flex-end;font-variant-numeric:tabular-nums;font-weight:600}
+.pct{height:8px;border-radius:4px;background:var(--g2)}
+.chip{display:inline-block;font-size:12px;font-weight:700;border-radius:4px;padding:2px 8px;color:#fff;max-width:100%}
+.chip.ol{background:transparent;color:var(--mut);border:1px solid var(--line)}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th{background:var(--g2);color:#fff;text-align:left;font-weight:600;padding:8px 10px;white-space:nowrap}
+td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.pos{color:var(--ve);font-weight:700}td.neg{color:var(--g2);font-weight:700}
+tr:nth-child(even) td{background:color-mix(in srgb,var(--panel) 70%,transparent)}
+.mono{font-variant-numeric:tabular-nums;white-space:nowrap}
+.filtros{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:6px 0 14px}
+.filtros label,.fm label{display:grid;gap:3px;font-size:12.5px;color:var(--mut)}
+input[type=search],input[type=text],input[type=password],input[type=number],input[type=date],select{border:1px solid var(--line);border-radius:6px;padding:9px 10px;background:var(--bg);min-height:42px;font-size:15px;width:100%}
+.filtros input,.filtros select{width:auto}
+input[type=range]{accent-color:#9b2247;width:150px}
+button.b{border:1px solid var(--g2);background:var(--g2);color:#fff;border-radius:6px;padding:9px 14px;font-weight:600;min-height:42px;cursor:pointer}
+button.b2{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:6px;padding:8px 12px;font-weight:600;min-height:40px;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--oro);outline-offset:2px}
+.nota{font-size:12.5px;color:var(--mut);margin-top:8px}
+#login label{display:grid;gap:4px}
+.tarjetas{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.t{border:1px solid var(--line);border-radius:8px;padding:14px;background:var(--bg);display:grid;gap:6px;align-content:start}
+.t.crit{border-left:4px solid #621333}.t.alta{border-left:4px solid #9b2247}.t.ok{border-left:4px solid #1e5b4f;opacity:.8}
+.t .tt{font-weight:700;font-size:15px}
+.t .meta{font-size:12.5px;color:var(--mut)}
+.t .acc{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.carriles{display:grid;grid-template-columns:repeat(5,minmax(170px,1fr));gap:10px;overflow-x:auto;padding-bottom:6px}
+.carril{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;display:grid;gap:8px;align-content:start;min-height:220px}
+.carril h3{margin:0;font-size:14px;color:var(--g1)}
+.carril .q{font-size:12px;color:var(--mut)}
+.mini{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;font-size:12.5px}
+.mini b{display:block;font-size:13px}
+.ff-lista{display:grid;gap:6px}
+.ff-lista button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;text-align:left;border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:10px;cursor:pointer;min-height:44px}
+.ff-lista button .chip{align-self:start}
+.ff-lista button.on{border-color:var(--g2);box-shadow:inset 3px 0 0 var(--g2)}
+.ffg{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px}
+@media(max-width:900px){.ffg{grid-template-columns:minmax(0,1fr)}}
+.panel{border:1px solid var(--line);border-radius:8px;padding:16px;background:var(--panel)}
+.ubg{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:1000px){.ubg{grid-template-columns:minmax(0,1fr)}}
+.fm{display:grid;gap:10px}
+.fm .dos{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.saldo-vivo{font-size:13px;color:var(--mut);min-height:20px}
+.saldo-vivo b{color:var(--ink)}
+.ubis{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:10px}
+.ubis a{display:block;border:1px solid var(--line);border-radius:8px;padding:14px;text-decoration:none;color:var(--ink);background:var(--panel)}
+.ubis a b{color:var(--g1);font-size:15px}
+.ubis a .v{font-size:26px;font-weight:800;letter-spacing:-.02em;display:block;margin-top:4px}
+.scan{font-size:20px;width:100%;max-width:560px}
+.res{margin-top:14px;max-width:620px}
+.dlg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40;align-items:center;justify-content:center;padding:16px}
+.dlg.on{display:flex}
+.dlg form{background:var(--bg);border-radius:10px;padding:20px;width:min(520px,100%);display:grid;gap:12px;max-height:92vh;overflow:auto}
+.dlg form label{display:grid;gap:4px;font-size:13px;color:var(--mut)}
+.ok-msg{background:var(--verdet);border:1px solid var(--ve);border-radius:6px;padding:10px;font-size:13.5px}
+.warn{background:var(--rosa);border:1px solid var(--g2);border-radius:6px;padding:10px;font-size:13.5px}
+@media(max-width:820px){.shell{grid-template-columns:minmax(0,1fr)}nav{border-right:0;border-bottom:1px solid var(--line);padding:8px 10px;display:flex;gap:4px;overflow-x:auto}nav .marca,nav .sub,nav .grp{display:none}nav a{flex:none;white-space:nowrap}main{padding-top:16px}.alerta{padding:8px 16px;gap:10px}.alerta b{font-size:14px;flex:1 1 200px}.alerta button{padding:6px 10px;min-height:36px;font-size:13px}.alerta .tick{display:none}}
+@media(max-width:600px){table{font-size:12.5px}th,td{padding:6px 6px}.barra{grid-template-columns:84px minmax(0,1fr) 44px}.heat{grid-template-columns:minmax(110px,1.6fr) repeat(3,minmax(38px,.5fr))}.heat .hp{display:none}.fm .dos{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<div class="alerta" role="alert" aria-live="polite">
+  <span class="pulso" aria-hidden="true"></span>
+  <b id="alertaN">Cargando…</b>
+  <span class="tick" id="alertaT"></span>
+  <button type="button" id="alertaBtn">Ver requerimientos</button>
+</div>
+<div class="modo" id="modo">Conectando con la base de datos…</div>
+<div class="shell">
+  <nav aria-label="Módulos">
+    <div class="marca">SIFAR-H</div>
+    <div class="sub">HAE "Agustín O'Horán" · YNIMB000036<br>Corte base 26/11/2026</div>
+    <a href="#tablero" data-v="tablero">Tablero directivo</a>
+    <a href="#existencias" data-v="existencias">Existencias consolidadas</a>
+    <div class="grp">Ubicaciones</div>
+    <a href="#almacen" data-v="almacen">Almacén general <span class="n" id="nALM"></span></a>
+    <a href="#farmacia-hospitalaria" data-v="farmacia-hospitalaria">Farmacia hospitalaria <span class="n" id="nFH"></span></a>
+    <a href="#farmacia-consulta" data-v="farmacia-consulta">Farmacia consulta externa <span class="n" id="nFCE"></span></a>
+    <div class="grp">Control</div>
+    <a href="#conciliacion" data-v="conciliacion">Conciliación <span class="n" id="nConc"></span></a>
+    <a href="#fondos" data-v="fondos">Fondos fijos <span class="n" id="nFF"></span></a>
+    <a href="#requerimientos" data-v="requerimientos">Requerimientos <span class="n" id="nReq"></span></a>
+    <a href="#controlados" data-v="controlados">Controlados</a>
+    <a href="#escalamiento" data-v="escalamiento">Escalamiento</a>
+    <a href="#escaneo" data-v="escaneo">Escaneo GS1</a>
+  </nav>
+  <main id="main" tabindex="-1"><p class="lead">Cargando datos del corte…</p></main>
+</div>
+
+<div class="dlg" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT">
+  <form id="fReq">
+    <h2 id="dlgT" style="margin-top:0">Nuevo requerimiento urgente</h2>
+    <label>Servicio<select id="rSrv" required></select></label>
+    <label>Clave CNIS (del catálogo)<input id="rClave" list="dlClaves" type="text" required placeholder="Escriba clave o nombre"></label>
+    <label>Cantidad<input id="rCant" type="number" min="1" value="1" required></label>
+    <label>Nivel<select id="rNivel"><option>Vital</option><option selected>Urgente</option><option>Adicional</option></select></label>
+    <label>Motivo y procedimiento en riesgo<input id="rMot" type="text" required placeholder="Ej. cirugía programada sin anestésico"></label>
+    <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap">
+      <button type="button" class="b2" id="rCancel">Cancelar</button>
+      <button type="submit" class="b">Levantar requerimiento</button>
+    </div>
+  </form>
+</div>
+<datalist id="dlClaves"></datalist>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const $$=s=>[...document.querySelectorAll(s)];
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>Number(n||0).toLocaleString('es-MX');
+const pct=(a,b)=>b?(a/b*100).toFixed(1)+' %':'—';
+const ahora=()=>new Date().toISOString();
+const hora=t=>{try{return new Date(t).toLocaleString('es-MX',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}catch(e){return t}};
+let D=null,IDX={};
+
+/* ---------- Ubicaciones y tipos de movimiento ---------- */
+const UB={ALM:{n:'Almacén general',hash:'almacen'},FH:{n:'Farmacia hospitalaria',hash:'farmacia-hospitalaria'},FCE:{n:'Farmacia de consulta externa',hash:'farmacia-consulta'}};
+const UBK=['ALM','FH','FCE'];
+// s: +1 entrada, -1 salida, 0 ajuste con signo; dest: 'ub' transferencia (en tránsito hasta recibir), 'srv' a servicio
+const TIPOS={
+ ALM:[{k:'REC',n:'Entrada por recepción de proveedor',s:1,doc:'Remisión o factura'},{k:'TR',n:'Transferencia a otra ubicación',s:-1,dest:'ub',doc:'Vale de transferencia'},{k:'AJ',n:'Ajuste por inventario físico',s:0,mot:1},{k:'MER',n:'Merma o baja (caducidad, daño, retiro)',s:-1,mot:1}],
+ FH:[{k:'SRV',n:'Salida a servicio (surtimiento)',s:-1,dest:'srv',doc:'Folio de solicitud'},{k:'DEV',n:'Devolución de servicio',s:1,dest:'srv',doc:'Folio de devolución'},{k:'TR',n:'Transferencia a otra ubicación',s:-1,dest:'ub',doc:'Vale de transferencia'},{k:'REC',n:'Entrada directa por recepción',s:1,doc:'Remisión o factura'},{k:'AJ',n:'Ajuste por inventario físico',s:0,mot:1},{k:'MER',n:'Merma o baja (caducidad, daño, retiro)',s:-1,mot:1}],
+ FCE:[{k:'DIS',n:'Dispensación por receta',s:-1,doc:'Folio de receta',docReq:1},{k:'TR',n:'Transferencia a otra ubicación',s:-1,dest:'ub',doc:'Vale de transferencia'},{k:'AJ',n:'Ajuste por inventario físico',s:0,mot:1},{k:'MER',n:'Merma o baja (caducidad, daño, retiro)',s:-1,mot:1}]
+};
+const tipoDe=(ub,k)=>TIPOS[ub].find(t=>t.k===k)||{n:k,s:0};
+const SERV=['Urgencias adultos','Choque adultos','Observación urgencias','Terapia intensiva adultos','Terapia intensiva neonatal','Terapia intensiva pediátrica','Quirófano','Tococirugía','Medicina interna','Pediatría','Cirugía general','Ginecoobstetricia'];
+const esCtrl=c=>String(c).startsWith('040.');
+
+/* ---------- Estado compartido ---------- */
+const ST={movs:[],cortes:{},reqs:[],reqst:{},ffc:{}};
+const S={um:{r:3,a:8},q:'',fe:'todos',fc:'todas',fh:'C',lim:80,ffSel:null,ubQ:{},kardexC:{},lastScan:{v:'',t:0},scanUb:'FH',scanTipo:'REC',pend:false};
+let MODO='servidor';
+let SAL={ALM:{},FH:{},FCE:{}},TRA={ALM:{},FH:{},FCE:{}},TOT={};
+
+function corteDe(ub){
+  if(ST.cortes[ub])return ST.cortes[ub];
+  if(ub==='FH')return {ts:'2026-11-26T16:00:00.000Z',archivo:'HAEAO-ABASTO-26NOV2026.xlsx',items:Object.fromEntries(D.cat.map(d=>[d.c,d.ex])),base:1};
+  return null;
+}
+function calc(){
+  SAL={ALM:{},FH:{},FCE:{}};TRA={ALM:{},FH:{},FCE:{}};
+  const cts={};
+  UBK.forEach(u=>{const c=corteDe(u);cts[u]=c?c.ts:'';if(c)Object.entries(c.items).forEach(([k,q])=>SAL[u][k]=(+q||0))});
+  const M=[...ST.movs].sort((a,b)=>a.ts<b.ts?-1:1);
+  for(const m of M){
+    const t=tipoDe(m.ub,m.tipo);
+    for(const it of (m.items||[])){
+      const q=+it.q||0;
+      if(SAL[m.ub]&&m.ts>cts[m.ub]){const delta=t.s===0?q:t.s*q;SAL[m.ub][it.c]=(SAL[m.ub][it.c]||0)+delta}
+      if(t.dest==='ub'&&SAL[m.dest]){
+        if(m.estado==='recibido'&&m.recTs>cts[m.dest])SAL[m.dest][it.c]=(SAL[m.dest][it.c]||0)+q;
+        if(m.estado==='transito')TRA[m.dest][it.c]=(TRA[m.dest][it.c]||0)+q;
+      }
+    }
+  }
+  TOT={};UBK.forEach(u=>Object.entries(SAL[u]).forEach(([c,q])=>TOT[c]=(TOT[c]||0)+q));
+}
+const exT=c=>TOT[c]||0;
+const dias=d=>d.cpm?Math.round(exT(d.c)/d.cpm*30):null;
+const COL={crit:'#621333',rojo:'#9b2247',am:'#a57f2c',ve:'#1e5b4f',gr:'#98989a'};
+function estado(d){
+  if(d.h!=='C')return {k:'gr',t:'Sin CPM'};
+  const ex=exT(d.c),di=dias(d);
+  if(ex<=0||di<S.um.r)return d.p==='Extrema'?{k:'crit',t:'Crítico'}:{k:'rojo',t:'Desabasto'};
+  if(di<S.um.a)return {k:'am',t:'Riesgo'};
+  return {k:'ve',t:'Abasto'};
+}
+const chip=e=>`<span class="chip" style="background:${COL[e.k]}">${esc(e.t)}</span>`;
+const quien=u=>u||'—';
+
+/* ---------- Servidor (Netlify Functions + PostgreSQL) ---------- */
+let TOKEN=null,SES=null,SYNC=null;
+try{TOKEN=sessionStorage.getItem('sifar_token')}catch(e){}
+async function api(ruta,opts={}){
+  const r=await fetch('/api/'+ruta,{...opts,headers:{'content-type':'application/json',...(TOKEN?{authorization:'Bearer '+TOKEN}:{}),...(opts.headers||{})}});
+  if(r.status===401&&ruta!=='login'){salir('La sesión venció. Inicie sesión de nuevo.');throw new Error('Sesión vencida')}
+  const ct=r.headers.get('content-type')||'';const data=ct.includes('json')?await r.json():await r.text();
+  if(!r.ok)throw new Error((data&&data.error)||('Error '+r.status));
+  return data;
+}
+const post=(ruta,body)=>api(ruta,{method:'POST',body:JSON.stringify(body)});
+async function sincronizar(){
+  try{const e=await api('estado');ST.movs=e.movs;ST.cortes=e.cortes;ST.reqs=e.reqs;ST.reqst=e.reqst;ST.ffc=e.ffc;
+    $('#modo').textContent=`Sesión: ${SES.usuario} · perfil ${PERF[SES.perfil]} · datos sincronizados ${new Date().toLocaleTimeString('es-MX')} · `;
+    const a=document.createElement('a');a.href='#';a.textContent='Cerrar sesión';a.addEventListener('click',ev=>{ev.preventDefault();salir()});$('#modo').append(a);
+    cambio();
+  }catch(e){if(TOKEN)$('#modo').textContent='No se pudo sincronizar con el servidor: '+e.message}
+}
+function cambio(){calc();const a=document.activeElement;if(a&&a.closest&&a.closest('main')&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)){S.pend=true;pintaAlerta();contadores();return}ruta(true)}
+const PERF={admin:'Administración',almacen:'Almacén general',farmacia:'Farmacia hospitalaria',consulta:'Farmacia de consulta externa',servicios:'Servicios (enfermería)',monitor:'Monitoreo (solo consulta)'};
+const PERF_UB={almacen:'ALM',farmacia:'FH',consulta:'FCE'};
+const puedeUb=ub=>SES&&(SES.perfil==='admin'||PERF_UB[SES.perfil]===ub);
+const puede=(...ps)=>SES&&(SES.perfil==='admin'||ps.includes(SES.perfil));
+function salir(msg){try{sessionStorage.removeItem('sifar_token')}catch(e){}TOKEN=null;SES=null;clearInterval(SYNC);pantallaLogin(msg)}
+function pantallaLogin(msg){
+  $('.shell').style.display='none';$('.alerta').style.display='none';$('#modo').style.display='none';
+  let l=$('#login');if(!l){l=document.createElement('div');l.id='login';document.body.append(l)}
+  l.innerHTML=`<form id="fLogin" class="panel" style="max-width:420px;margin:8vh auto;display:grid;gap:12px;background:var(--bg)">
+   <div style="font-weight:800;font-size:26px;color:var(--g1)">SIFAR-H</div>
+   <div class="nota" style="margin:0">HAE "Agustín O'Horán" · Sistema Integral de Farmacia, Abasto y Reservas Hospitalarias</div>
+   <label class="nota">Nombre completo<input id="lU" type="text" autocomplete="name" required></label>
+   <label class="nota">Perfil<select id="lP">${Object.entries(PERF).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
+   <label class="nota">Clave de acceso<input id="lC" type="password" autocomplete="current-password" required></label>
+   <div id="lErr" role="alert">${msg?`<div class="warn">${esc(msg)}</div>`:''}</div>
+   <button class="b" type="submit">Entrar</button>
+   <p class="nota" style="margin:0">Cada acción queda registrada en la bitácora con su nombre y la hora.</p></form>`;
+  l.style.display='block';
+  $('#fLogin').addEventListener('submit',async e=>{e.preventDefault();
+    try{const r=await post('login',{usuario:$('#lU').value,perfil:$('#lP').value,clave:$('#lC').value});TOKEN=r.token;try{sessionStorage.setItem('sifar_token',TOKEN)}catch(x){}arrancar()}
+    catch(err){$('#lErr').innerHTML=`<div class="warn">${esc(err.message)}</div>`}});
+}
+async function arrancar(){
+  try{SES=await api('sesion')}catch(e){return pantallaLogin()}
+  if(!D){try{const d=await api('datos');init(d)}catch(e){return pantallaLogin('No se pudieron cargar los datos: '+e.message)}}
+  const l=$('#login');if(l)l.style.display='none';
+  $('.shell').style.display='';$('.alerta').style.display='';$('#modo').style.display='';
+  await sincronizar();clearInterval(SYNC);SYNC=setInterval(()=>{if(!document.hidden)sincronizar()},30000);
+}
+
+/* ---------- Requerimientos ---------- */
+const NIV=[['N1','Jefatura de Farmacia','24 h'],['N2','Subdirecciones Administrativa y Médica','48 h'],['N3','Dirección del hospital','72 h'],['N4','JSAS y Coordinación Estatal','5 días hábiles'],['N5','Nivel central (oficio)','según oficio']];
+function nivelPorDias(d,cr){let n=d<1?0:d<3?1:d<6?2:d<13?3:4;if(cr==='Extrema'&&n<1)n=1;return n}
+function abiertos(){
+  const a=D.urg.filter(u=>u.st==='Sin abasto'&&!(ST.reqst[u.c]&&ST.reqst[u.c].resuelto)).map(u=>({...u,key:u.c,origen:'Monitoreo'}));
+  const b=ST.reqs.filter(r=>r.estado!=='resuelto').map(r=>({...r,key:r.id,origen:'SIFAR-H',dsa:Math.floor((Date.now()-Date.parse(r.ts))/864e5)}));
+  return [...b.sort((x,y)=>x.ts<y.ts?1:-1),...a];
+}
+function pintaAlerta(){
+  const ab=abiertos();const ext=ab.filter(u=>u.cr==='Extrema'||u.nivel==='Vital').length;
+  $('#alertaN').textContent=`${ab.length} requerimientos abiertos · ${ext} de prioridad extrema o vital`;
+  const nuevo=ab.find(u=>u.origen==='SIFAR-H');
+  const viejo=[...ab].filter(u=>u.origen==='Monitoreo').sort((x,y)=>(y.dsa||0)-(x.dsa||0))[0];
+  $('#alertaT').textContent=nuevo?`Nuevo: ${nuevo.n} (${nuevo.c}) para ${nuevo.srv}, nivel ${nuevo.nivel}. Se apaga solo cuando el servicio confirme la recepción.`:viejo?`El más antiguo: ${viejo.n} (${viejo.c}), ${viejo.dsa||0} días sin abasto. Se apaga solo cuando el servicio confirme la recepción.`:'Sin requerimientos abiertos.';
+}
+function contadores(){
+  $('#nReq').textContent=abiertos().length;
+  UBK.forEach(u=>{const n=ST.movs.filter(m=>m.dest===u&&m.estado==='transito').length;$('#n'+u).textContent=n?n+' por recibir':''});
+  $('#nConc').textContent=nDisc();
+  $('#nFF').textContent=D.ff.filter(s=>s.tot===0).length;
+}
+function nDisc(){return D.urg.filter(u=>{if(u.st!=='Sin abasto')return false;const f=IDX[u.c];return u.s||(f&&f.h==='C'&&exT(u.c)>0&&dias(f)>=S.um.a)}).length+D.cat.filter(d=>exT(d.c)===0&&d.s).length}
+
+/* ---------- Vistas ---------- */
+const V={};
+V.tablero=()=>{
+  const C=D.cat.filter(d=>d.h==='C'),Sx=D.cat.filter(d=>d.h==='S');
+  const cnt={crit:0,rojo:0,am:0,ve:0};C.forEach(d=>cnt[estado(d).k]++);
+  const des=cnt.crit+cnt.rojo,ab=cnt.ve,ri=cnt.am;
+  const ext=C.filter(d=>d.p==='Extrema'),extOk=ext.filter(d=>estado(d).k==='ve').length;
+  const barras=['Extrema','Alta','Media'].map(p=>{const g=C.filter(d=>d.p===p);const c={crit:0,rojo:0,am:0,ve:0};g.forEach(d=>c[estado(d).k]++);const t=g.length;
+    return `<div class="barra"><span>${p} <span class="mono" style="color:var(--mut)">(${t})</span></span><div class="pila" role="img" aria-label="${p}: ${c.ve} abasto, ${c.am} riesgo, ${c.rojo+c.crit} desabasto">${['crit','rojo','am','ve'].map(k=>c[k]?`<span style="width:${c[k]/t*100}%;background:${COL[k]}"></span>`:'').join('')}</div><span class="mono" style="text-align:right;font-weight:700;color:var(--g2)">${pct(c.crit+c.rojo,t)}</span></div>`}).join('');
+  const pc=p=>{const g=C.filter(d=>d.p===p);return g.filter(d=>['crit','rojo'].includes(estado(d).k)).length/g.length*100};
+  const critL=C.filter(d=>estado(d).k==='crit').sort((a,b)=>exT(a.c)-exT(b.c)||b.cpm-a.cpm);
+  const tituloCrit=pc('Extrema')<pc('Media')?`Las EXTREMA tienen menos desabasto (${pc('Extrema').toFixed(1)} %), pero ${critL.length} están sin abasto`:`Desabasto por criticidad: ${critL.length} claves EXTREMA sin abasto`;
+  const grupos={};C.forEach(d=>{const g=grupos[d.g]??={ab:0,ri:0,de:0};const k=estado(d).k;k==='ve'?g.ab++:k==='am'?g.ri++:g.de++});
+  const filas=Object.entries(grupos).map(([g,v])=>({g,...v,t:v.ab+v.ri+v.de})).sort((a,b)=>b.de/b.t-a.de/a.t||b.de-a.de);
+  const mx=Math.max(...filas.map(f=>Math.max(f.ab,f.ri,f.de)));
+  const tono=(v,c)=>v?`background:color-mix(in srgb,${c} ${Math.round(12+v/mx*70)}%,transparent);${v/mx>.5?'color:#fff':''}`:'';
+  const hoy=new Date().toISOString().slice(0,10);
+  const ubis=UBK.map(u=>{const piezas=Object.values(SAL[u]).reduce((a,b)=>a+Math.max(0,b),0);const claves=Object.values(SAL[u]).filter(q=>q>0).length;const mh=ST.movs.filter(m=>(m.ub===u||m.dest===u)&&String(m.ts).slice(0,10)===hoy).length;const c=corteDe(u);
+    return `<a href="#${UB[u].hash}"><b>${UB[u].n}</b><span class="v">${fmt(piezas)}</span><span class="nota" style="display:block;margin:0">piezas en ${fmt(claves)} claves · ${mh} movimientos hoy${c?'':' · sin corte inicial'}</span></a>`}).join('');
+  return `<h1>Abasto efectivo de ${pct(ab,C.length)}: ${des} claves en desabasto y ${abiertos().length} requerimientos urgentes sin resolver</h1>
+  <p class="lead">Existencias consolidadas del HAE "Agustín O'Horán" (almacén general, farmacia hospitalaria y farmacia de consulta externa), recalculadas con cada entrada y salida registrada. Base: corte del 26/11/2026. El concentrado del archivo reporta ${pct(ab+ri,C.length)} porque suma las claves en riesgo.</p>
+  <div class="kpis">
+   <div class="kpi"><div class="v c-ve">${pct(ab,C.length)}</div><div class="l">Abasto efectivo (${ab} de ${C.length})</div></div>
+   <div class="kpi"><div class="v c-oro">${pct(ab+ri,C.length)}</div><div class="l">Abasto con riesgo (+${ri} claves)</div></div>
+   <div class="kpi"><div class="v c-g">${pct(extOk,ext.length)}</div><div class="l">Claves EXTREMA en abasto (${extOk} de ${ext.length})</div></div>
+   <div class="kpi"><div class="v c-g1">${abiertos().length}</div><div class="l">Requerimientos urgentes abiertos</div></div>
+   <div class="kpi"><div class="v c-g">${Sx.filter(d=>exT(d.c)>0).length}</div><div class="l">Claves sin CPM con existencia</div></div>
+   <div class="kpi"><div class="v c-g1">${fmt(ST.movs.length)}</div><div class="l">Movimientos registrados</div></div>
+  </div>
+  <h2>Existencias por ubicación</h2><div class="ubis">${ubis}</div>${SES.perfil==='admin'?'<p><button class="b2" type="button" id="bitacora">Descargar bitácora (CSV)</button></p>':''}
+  <div class="grid2">
+   <section><h2>${tituloCrit}</h2>${barras}
+    <div class="leyenda"><span><i class="s-crit"></i>Crítico (EXTREMA sin abasto)</span><span><i class="s-rojo"></i>Desabasto</span><span><i class="s-am"></i>Riesgo</span><span><i class="s-ve"></i>Abasto</span></div>
+    <p class="nota">Umbrales: desabasto &lt; ${S.um.r} días, abasto ≥ ${S.um.a} días de inversión.</p>
+    <h2>Claves EXTREMA sin abasto (${Math.min(12,critL.length)} de ${critL.length})</h2>
+    <div class="tw"><table><thead><tr><th>Clave</th><th>Insumo</th><th class="r">CPM</th><th class="r">Exist.</th><th>SACIA</th></tr></thead><tbody>${critL.slice(0,12).map(d=>`<tr><td class="mono">${esc(d.c)}</td><td>${esc(d.n)}</td><td class="r">${fmt(d.cpm)}</td><td class="r">${fmt(exT(d.c))}</td><td>${d.s?'Registrada':'—'}</td></tr>`).join('')}</tbody></table></div>
+   </section>
+   <section><h2>Mapa de calor por grupo terapéutico</h2><div class="heat"><div class="h">Grupo terapéutico</div><div class="h num">Abasto</div><div class="h num">Riesgo</div><div class="h num">Desabasto</div><div class="h hp">% desabasto</div>${filas.map(f=>`<div>${esc(f.g)}</div><div class="num" style="${tono(f.ab,'#1e5b4f')}">${f.ab}</div><div class="num" style="${tono(f.ri,'#a57f2c')}">${f.ri}</div><div class="num" style="${tono(f.de,'#9b2247')}">${f.de}</div><div class="hp"><div class="pct" style="width:${f.de/f.t*100}%"></div><span class="mono" style="margin-left:6px;font-size:12px">${Math.round(f.de/f.t*100)}%</span></div>`).join('')}</div><p class="nota">Ordenado por porcentaje de claves en desabasto.</p></section>
+  </div>`;
+};
+
+V.existencias=()=>{
+  const grupos=[...new Set(D.cat.map(d=>d.g))].sort();
+  return `<h1>Existencias consolidadas: lo que hay en cada ubicación y cuántos días alcanza</h1>
+  <p class="lead">Saldo vivo por clave en el almacén general, la farmacia hospitalaria y la farmacia de consulta externa. Los días de inversión usan la suma de las tres contra el CPM del hospital. Mueva los umbrales y todo el sistema se recalcula.</p>
+  <div class="filtros">
+   <label>Buscar clave o insumo<input type="search" id="fq" value="${esc(S.q)}" placeholder="Ej. 010.000.0615 o dobutamina"></label>
+   <label>Universo<select id="fh"><option value="C">Con CPM</option><option value="S">Sin CPM</option><option value="T">Todas</option></select></label>
+   <label>Estado<select id="fe"><option value="todos">Todos</option><option>Crítico</option><option>Desabasto</option><option>Riesgo</option><option>Abasto</option></select></label>
+   <label>Criticidad<select id="fc"><option value="todas">Todas</option><option>Extrema</option><option>Alta</option><option>Media</option><option>No prioritaria</option></select></label>
+   <label>Grupo<select id="fg"><option value="">Todos</option>${grupos.map(g=>`<option>${esc(g)}</option>`).join('')}</select></label>
+   <label>Desabasto si &lt; <b id="ur">${S.um.r}</b> días<input type="range" id="sr" min="1" max="15" value="${S.um.r}"></label>
+   <label>Abasto si ≥ <b id="ua">${S.um.a}</b> días<input type="range" id="sa" min="4" max="60" value="${S.um.a}"></label>
+  </div><div id="exRes"></div>`;
+};
+function pintaEx(){
+  const g=$('#fg')?.value||'';
+  let L=D.cat.filter(d=>S.fh==='T'||d.h===S.fh);
+  if(S.q){const q=S.q.toLowerCase();L=L.filter(d=>d.c.includes(q)||d.n.toLowerCase().includes(q))}
+  if(S.fe!=='todos')L=L.filter(d=>estado(d).t===S.fe);
+  if(S.fc!=='todas')L=L.filter(d=>d.p===S.fc);
+  if(g)L=L.filter(d=>d.g===g);
+  L.sort((a,b)=>(dias(a)??1e9)-(dias(b)??1e9)||b.cpm-a.cpm);
+  const vis=L.slice(0,S.lim);
+  $('#exRes').innerHTML=`<p class="nota" style="margin:0 0 8px">${fmt(L.length)} claves · mostrando ${vis.length}</p>
+  <div class="tw"><table><thead><tr><th>Clave</th><th>Insumo</th><th>Criticidad</th><th class="r">CPM</th><th class="r">Almacén</th><th class="r">Farm. hosp.</th><th class="r">Farm. C.E.</th><th class="r">Total</th><th class="r">Días</th><th>Estado</th><th>SACIA</th></tr></thead><tbody>
+  ${vis.map(d=>`<tr><td class="mono">${esc(d.c)}</td><td>${esc(d.n)}<div class="nota" style="margin:0">${esc(d.g)}</div></td><td>${esc(d.p)}</td><td class="r">${fmt(d.cpm)}</td><td class="r">${fmt(SAL.ALM[d.c])}</td><td class="r">${fmt(SAL.FH[d.c])}</td><td class="r">${fmt(SAL.FCE[d.c])}</td><td class="r"><b>${fmt(exT(d.c))}</b></td><td class="r">${d.h==='C'?fmt(dias(d)):'—'}</td><td>${chip(estado(d))}</td><td>${d.s?'Sí':'—'}</td></tr>`).join('')}</tbody></table></div>
+  ${L.length>vis.length?`<p><button class="b2" id="mas" type="button">Mostrar 100 más</button></p>`:''}`;
+  $('#mas')?.addEventListener('click',()=>{S.lim+=100;pintaEx()});
+}
+
+/* Vista de ubicación */
+function V_ub(ub){
+  const c=corteDe(ub);const tipos=TIPOS[ub];
+  const st=S.ubQ[ub]||(S.ubQ[ub]={tipo:tipos[0].k,q:''});
+  const piezas=Object.values(SAL[ub]).reduce((a,b)=>a+Math.max(0,b),0);
+  const claves=Object.values(SAL[ub]).filter(q=>q>0).length;
+  const negs=Object.entries(SAL[ub]).filter(([,q])=>q<0).length;
+  const mios=ST.movs.filter(m=>m.ub===ub||m.dest===ub).sort((a,b)=>a.ts<b.ts?1:-1);
+  const pend=ST.movs.filter(m=>m.dest===ub&&m.estado==='transito');
+  const env=ST.movs.filter(m=>m.ub===ub&&m.estado==='transito');
+  const t=tipoDe(ub,st.tipo);
+  const lista=Object.entries(SAL[ub]).filter(([cl,q])=>q!==0||TRA[ub][cl]).map(([cl,q])=>({c:cl,q,d:IDX[cl]})).filter(x=>!st.q||x.c.includes(st.q)||(x.d&&x.d.n.toLowerCase().includes(st.q.toLowerCase()))).sort((a,b)=>b.q-a.q).slice(0,60);
+  const kc=S.kardexC[ub];
+  return `<h1>${UB[ub].n}: ${fmt(piezas)} ${piezas===1?'pieza':'piezas'} en ${fmt(claves)} ${claves===1?'clave':'claves'}</h1>
+  <p class="lead">Control propio de esta ubicación. Cada entrada suma y cada salida resta en el momento en que se registra. Una transferencia descuenta aquí de inmediato y suma en el destino cuando éste confirma la recepción; mientras tanto queda en tránsito. ${c?`Corte inicial: ${esc(c.archivo)} (${hora(c.ts)})${c.base?', archivo de abasto de farmacia':''}.`:'<b>Aún no tiene corte inicial:</b> cargue su inventario para arrancar el saldo.'}</p>
+  <div class="kpis">
+   <div class="kpi"><div class="v c-g1">${fmt(claves)}</div><div class="l">Claves con existencia</div></div>
+   <div class="kpi"><div class="v c-ve">${fmt(piezas)}</div><div class="l">Piezas en saldo</div></div>
+   <div class="kpi"><div class="v c-oro">${pend.length}</div><div class="l">Transferencias por recibir</div></div>
+   <div class="kpi"><div class="v c-g">${env.length}</div><div class="l">Enviadas sin confirmar</div></div>
+   <div class="kpi"><div class="v ${negs?'c-g':'c-ve'}">${negs}</div><div class="l">Claves con saldo negativo</div></div>
+  </div>
+  ${pend.length?`<h2>Por recibir en ${UB[ub].n}</h2><div class="tarjetas">${pend.map(m=>`<div class="t alta"><div class="tt">${esc(m.folio)}</div><div class="meta">De ${esc(UB[m.ub].n)} · ${hora(m.ts)} · envió ${esc(quien(m.uid))}</div>${(m.items||[]).map(i=>`<div class="meta"><span class="mono">${esc(i.c)}</span> ${esc(IDX[i.c]?.n||'')} · <b>${fmt(i.q)}</b>${i.lote?' · lote '+esc(i.lote):''}</div>`).join('')}<div class="acc"><button class="b" type="button" data-rec="${esc(m.id)}">Confirmar recepción</button><button class="b2" type="button" data-rech="${esc(m.id)}">Rechazar (regresa al origen)</button></div></div>`).join('')}</div>`:''}
+  <div class="ubg">
+   ${!puedeUb(ub)?`<section class="panel"><b>Solo consulta</b><p class="nota">Su perfil (${esc(PERF[SES.perfil])}) no registra movimientos en ${esc(UB[ub].n)}. Cada ubicación lleva su propio control y su propia clave de acceso.</p></section>`:`<section class="panel"><b style="font-size:16px">Registrar movimiento</b>
+    <form class="fm" id="fMov" style="margin-top:10px" novalidate>
+     <label>Tipo<select id="mTipo">${tipos.map(x=>`<option value="${x.k}" ${x.k===st.tipo?'selected':''}>${esc(x.n)}</option>`).join('')}</select></label>
+     <label>Clave CNIS<input id="mClave" list="dlClaves" type="text" autocomplete="off" required placeholder="Escriba o escanee la clave"></label>
+     <div class="saldo-vivo" id="mSaldo"></div>
+     ${t.s===0?`<label>Sentido del ajuste<select id="mSigno"><option value="1">Sobrante (suma)</option><option value="-1">Faltante (resta)</option></select></label>`:''}
+     <div class="dos"><label>Cantidad (piezas)<input id="mCant" type="number" min="1" step="1" required></label><label>Lote<input id="mLote" type="text" placeholder="Obligatorio en controlados"></label></div>
+     <div class="dos"><label>Caducidad<input id="mCad" type="date"></label>
+     ${t.dest==='ub'?`<label>Destino<select id="mDest">${UBK.filter(u=>u!==ub).map(u=>`<option value="${u}">${esc(UB[u].n)}</option>`).join('')}</select></label>`:t.dest==='srv'?`<label>Servicio<select id="mDest">${SERV.map(s=>`<option>${esc(s)}</option>`).join('')}</select></label>`:'<span></span>'}</div>
+     ${t.doc?`<label>${esc(t.doc)}${t.docReq?' (obligatorio)':''}<input id="mDoc" type="text"></label>`:''}
+     ${t.mot?`<label>Motivo o justificación (obligatorio)<input id="mMot" type="text" required></label>`:''}
+     <div id="mErr" role="alert"></div>
+     <button class="b" type="submit">Registrar ${t.s>0?'entrada':t.s<0?'salida':'ajuste'}</button>
+    </form>
+    <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
+    <b>Corte inicial o inventario físico</b>
+    <p class="nota">Excel o CSV con columnas de clave y existencia (sirve el formato del archivo de abasto). Reemplaza la base de esta ubicación desde ahora; los movimientos anteriores al corte dejan de sumarse.</p>
+    <input type="file" id="fCorte" accept=".xlsx,.xls,.csv" aria-label="Archivo de corte">
+    <div id="corteRes"></div>
+   </section>`}
+   <section>
+    <div class="filtros"><label>Buscar en el saldo<input type="search" id="ubQ" value="${esc(st.q)}" placeholder="Clave o insumo"></label><button type="button" class="b2" id="expUb">Descargar existencias (CSV)</button></div>
+    <div class="tw"><table><thead><tr><th>Clave</th><th>Insumo</th><th class="r">Saldo</th><th class="r">En tránsito</th><th></th></tr></thead><tbody>${lista.map(x=>`<tr><td class="mono">${esc(x.c)}</td><td>${esc(x.d?.n||'Clave por homologar')}${esCtrl(x.c)?' · <b class="c-g">controlado</b>':''}</td><td class="r ${x.q<0?'neg':''}">${fmt(x.q)}</td><td class="r">${fmt(TRA[ub][x.c])}</td><td><button class="b2" type="button" data-kx="${esc(x.c)}" style="min-height:32px;padding:4px 8px">Kardex</button></td></tr>`).join('')||'<tr><td colspan="5">Sin existencias registradas.</td></tr>'}</tbody></table></div>
+    <p class="nota">Se muestran hasta 60 claves, ordenadas por saldo.</p>
+    ${kc?kardex(ub,kc):''}
+    <h2>Últimos movimientos</h2>
+    <div class="tw"><table><thead><tr><th>Fecha</th><th>Folio</th><th>Movimiento</th><th>Clave</th><th class="r">Cantidad</th><th>Responsable</th><th>Estado</th></tr></thead><tbody>${mios.slice(0,40).flatMap(m=>(m.items||[]).map(i=>{const tt=tipoDe(m.ub,m.tipo);const out=m.ub===ub;const sg=out?(tt.s===0?Math.sign(i.q):tt.s):1;
+      return `<tr><td class="mono">${hora(m.ts)}</td><td class="mono">${esc(m.folio)}</td><td>${out?esc(tt.n):'Recepción de '+esc(UB[m.ub].n)}${m.dest&&out?' → '+esc(UB[m.dest]?UB[m.dest].n:m.dest):''}</td><td class="mono">${esc(i.c)}</td><td class="r ${sg>0?'pos':'neg'}">${sg>0?'+':'−'}${fmt(Math.abs(i.q))}</td><td>${esc(quien(m.uid))}</td><td>${m.estado==='transito'?'En tránsito':m.estado==='rechazado'?'Rechazada':'Aplicado'}</td></tr>`})).join('')||'<tr><td colspan="7">Aún no hay movimientos.</td></tr>'}</tbody></table></div>
+   </section>
+  </div>`;
+}
+function kardex(ub,c){
+  const cort=corteDe(ub);let s=cort?(+cort.items[c]||0):0;const cts=cort?cort.ts:'';
+  const rows=[`<tr><td class="mono">${cort?hora(cts):'—'}</td><td>Saldo del corte inicial</td><td class="r"></td><td class="r"><b>${fmt(s)}</b></td><td></td></tr>`];
+  [...ST.movs].sort((a,b)=>a.ts<b.ts?-1:1).forEach(m=>{(m.items||[]).forEach(i=>{if(i.c!==c)return;const t=tipoDe(m.ub,m.tipo);
+    if(m.ub===ub&&m.ts>cts){const d=t.s===0?i.q:t.s*i.q;s+=d;rows.push(`<tr><td class="mono">${hora(m.ts)}</td><td>${esc(t.n)} · ${esc(m.folio)}${m.ref?' · '+esc(m.ref):''}</td><td class="r ${d>0?'pos':'neg'}">${d>0?'+':'−'}${fmt(Math.abs(d))}</td><td class="r"><b>${fmt(s)}</b></td><td>${esc(quien(m.uid))}</td></tr>`)}
+    if(m.dest===ub&&m.estado==='recibido'&&m.recTs>cts){s+=i.q;rows.push(`<tr><td class="mono">${hora(m.recTs)}</td><td>Recepción de ${esc(UB[m.ub].n)} · ${esc(m.folio)}</td><td class="r pos">+${fmt(i.q)}</td><td class="r"><b>${fmt(s)}</b></td><td>${esc(quien(m.recUid))}</td></tr>`)}})});
+  return `<h2>Kardex de ${esc(c)} · ${esc(IDX[c]?.n||'')}</h2><div class="tw"><table><thead><tr><th>Fecha</th><th>Concepto</th><th class="r">Movimiento</th><th class="r">Saldo</th><th>Responsable</th></tr></thead><tbody>${rows.reverse().join('')}</tbody></table></div><p class="nota">Saldo final = corte inicial + entradas − salidas ± ajustes; coincide con la columna Saldo.</p>`;
+}
+V.almacen=()=>V_ub('ALM');V['farmacia-hospitalaria']=()=>V_ub('FH');V['farmacia-consulta']=()=>V_ub('FCE');
+
+async function registrar(ub){
+  const st=S.ubQ[ub];const t=tipoDe(ub,st.tipo);const err=m=>{$('#mErr').innerHTML=`<div class="warn">${esc(m)}</div>`};
+  const v=$('#mClave').value.trim();const d=IDX[v]||D.cat.find(x=>x.n.toLowerCase()===v.toLowerCase());
+  if(!d)return err('La clave no está en el catálogo maestro.');
+  const q=Math.floor(+$('#mCant').value);if(!(q>0))return err('La cantidad debe ser un número entero mayor que cero.');
+  const lote=$('#mLote').value.trim();if(esCtrl(d.c)&&!lote)return err('Los psicotrópicos y estupefacientes requieren lote.');
+  const ref=$('#mDoc')?.value.trim()||'';if(t.docReq&&!ref)return err(`Capture el ${t.doc.toLowerCase()}.`);
+  const mot=$('#mMot')?.value.trim()||'';if(t.mot&&!mot)return err('Capture el motivo o la justificación.');
+  const sg=t.s===0?+($('#mSigno')?.value||1):t.s;
+  const disp=SAL[ub][d.c]||0;
+  if(sg<0&&q>disp)return err(`Salida rechazada: el saldo en ${UB[ub].n} es ${fmt(disp)} y se intentaron descontar ${fmt(q)}. Registre primero la entrada o el ajuste.`);
+  const btn=$('#fMov button[type=submit]');btn.disabled=true;
+  try{
+    const r=await post('movimiento',{ub,tipo:st.tipo,dest:$('#mDest')?.value||null,ref,mot,items:[{c:d.c,q:t.s===0?sg*q:q,lote,cad:$('#mCad').value||''}]});
+    await sincronizar();
+    $('#mErr').innerHTML=`<div class="ok-msg">${esc(r.folio)} registrado. Nuevo saldo de ${esc(d.c)} en ${esc(UB[ub].n)}: ${fmt(r.saldos[d.c])}.</div>`;
+  }catch(e){err(e.message)}finally{const b=$('#fMov button[type=submit]');if(b)b.disabled=false}
+}
+async function recibir(id,acepta){
+  try{await post('recibir',{id,acepta});await sincronizar()}catch(e){alert2(e.message)}
+}
+function alert2(t){const el=$('#main');el.insertAdjacentHTML('afterbegin',`<div class="warn" style="margin-bottom:12px">${esc(t)}</div>`);el.scrollTop=0;window.scrollTo(0,0)}
+
+async function leeCorte(ub,file){
+  const out=$('#corteRes');
+  if(!window.XLSX){out.innerHTML='<div class="warn">No se pudo cargar el lector de Excel; use CSV.</div>';return}
+  try{
+    const buf=await file.arrayBuffer();
+    let h='';try{const dg=await crypto.subtle.digest('SHA-256',buf);h=[...new Uint8Array(dg)].map(b=>b.toString(16).padStart(2,'0')).join('')}catch(e){h=file.name+file.size}
+    const wb=XLSX.read(buf,{type:'array'});
+    let rows=null,ci=-1,ei=-1;
+    for(const sn of wb.SheetNames){const r=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true});for(let i=0;i<Math.min(15,r.length);i++){const row=(r[i]||[]).map(x=>String(x??'').toUpperCase());const a=row.findIndex(x=>/CLAVE/.test(x)),b=row.findIndex(x=>/EXIST|CANTIDAD|SALDO/.test(x));if(a>=0&&b>=0){rows=r.slice(i+1);ci=a;ei=b;break}}if(rows)break}
+    if(!rows){out.innerHTML='<div class="warn">No se encontraron las columnas de clave y existencia.</div>';return}
+    const items={};let err=[],dup=0,noCat=0;
+    rows.forEach((r,i)=>{const c=String(r[ci]??'').trim();if(!c)return;if(!/^0\d0\.\d{3}\.\d{4}\.\d{2}$/.test(c)){err.push(`Renglón ${i+2}: clave "${c}" con formato inválido`);return}
+      const q=Number(String(r[ei]??'0').replace(/,/g,''));if(!isFinite(q)||q<0){err.push(`Renglón ${i+2}: existencia no numérica`);return}
+      if(!IDX[c])noCat++;if(c in items){dup++;items[c]+=q}else items[c]=q});
+    const n=Object.keys(items).length,pz=Object.values(items).reduce((a,b)=>a+b,0);
+    if(ST.cortes[ub]&&ST.cortes[ub].hash===h){out.innerHTML='<div class="warn">Este mismo archivo ya se cargó como corte de esta ubicación; no se duplicó.</div>';return}
+    out.innerHTML=`<div class="panel" style="margin-top:10px"><b>Vista previa</b><p class="nota">${fmt(n)} claves · ${fmt(pz)} piezas · ${dup} claves repetidas sumadas · ${noCat} fuera del catálogo · ${err.length} renglones con error</p>${err.slice(0,5).map(e=>`<div class="nota">${esc(e)}</div>`).join('')}<button class="b" type="button" id="okCorte" ${n?'':'disabled'}>Confirmar corte</button></div>`;
+    $('#okCorte')?.addEventListener('click',async()=>{try{await post('corte',{ub,archivo:file.name,hash:h,items});await sincronizar();out.innerHTML=`<div class="ok-msg">Corte aplicado: ${fmt(n)} claves y ${fmt(pz)} piezas.</div>`}catch(e){out.innerHTML=`<div class="warn">${esc(e.message)}</div>`}});
+  }catch(e){out.innerHTML='<div class="warn">No se pudo leer el archivo.</div>'}
+}
+function descarga(nombre,txt){
+  const url=URL.createObjectURL(new Blob(['﻿'+txt],{type:'text/csv;charset=utf-8'}));
+  const a=document.createElement('a');a.href=url;a.download=nombre;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+
+V.conciliacion=()=>{
+  const sa=D.urg.filter(u=>u.st==='Sin abasto');
+  const filas=sa.map(u=>{const f=IDX[u.c];let v,k;const ex=exT(u.c);
+    if(!f){v='La clave no tiene CPM en el hospital: homologar y justificar';k='gr'}
+    else if(ex>0&&f.h==='C'&&dias(f)>=S.um.a){v=`Hay ${fmt(ex)} piezas en el hospital (${dias(f)} días): verificar si están disponibles o cerrar el reporte`;k='am'}
+    else if(ex>0){v=`Existencia insuficiente (${fmt(ex)} piezas para un CPM de ${fmt(f.cpm)}): desabasto real`;k='rojo'}
+    else{v='Sin existencia en ninguna ubicación: desabasto confirmado';k='crit'}
+    if(u.s)v+='. SACIA la registra en su carga de las 15:32, pero el monitoreo dice que no: monitoreo desactualizado';
+    return {u,f,v,k,ex}});
+  const f0=D.cat.filter(d=>exT(d.c)===0&&d.s);
+  return `<h1>Tres fuentes, tres verdades: ${nDisc()} discrepancias que deben aclararse antes de escalar</h1>
+  <p class="lead">Cruce de las existencias de SIFAR-H (las tres ubicaciones), la carga masiva SACIA (26/11/2026 15:32; ${fmt(D.sacia.renglones)} renglones clave-lote y ${fmt(D.sacia.piezas)} piezas) y el monitoreo de claves urgentes. La carga SACIA llegó en PDF escaneado: se usa solo para saber qué claves están presentes.</p>
+  <h2>Las ${sa.length} claves que el monitoreo reporta sin abasto</h2>
+  <div class="tw"><table><thead><tr><th>Clave</th><th>Insumo</th><th>Criticidad</th><th class="r">Días sin abasto</th><th class="r">Almacén</th><th class="r">Farm. hosp.</th><th class="r">Farm. C.E.</th><th>SACIA</th><th>Dictamen del sistema</th></tr></thead><tbody>
+  ${filas.map(x=>`<tr><td class="mono">${esc(x.u.c)}</td><td>${esc(x.u.n)}${x.u.onc?' · oncológica':''}</td><td>${esc(x.u.cr)}</td><td class="r">${fmt(x.u.dsa)}</td><td class="r">${fmt(SAL.ALM[x.u.c])}</td><td class="r">${x.f?fmt(SAL.FH[x.u.c]):'Sin CPM'}</td><td class="r">${fmt(SAL.FCE[x.u.c])}</td><td>${x.u.s?'Registrada':'—'}</td><td><span class="chip" style="background:${COL[x.k]};margin-right:6px">${x.k==='am'?'Revisar':x.k==='gr'?'Homologar':x.k==='rojo'?'Insuficiente':'Confirmado'}</span>${esc(x.v)}</td></tr>`).join('')}</tbody></table></div>
+  <h2>Claves en cero en SIFAR-H que SACIA sí registra (${f0.length})</h2>
+  <div class="tw"><table><thead><tr><th>Clave</th><th>Insumo</th><th>Criticidad</th><th class="r">CPM</th><th>Acción</th></tr></thead><tbody>${f0.map(d=>`<tr><td class="mono">${esc(d.c)}</td><td>${esc(d.n)}</td><td>${esc(d.p)}</td><td class="r">${fmt(d.cpm)}</td><td>Conteo físico y conciliación por lote (N1, Jefatura de Farmacia)</td></tr>`).join('')}</tbody></table></div>
+  <p class="nota">Además, ${D.sacia.fuera} claves de la carga SACIA no están en el catálogo de abasto del hospital. Ninguno de los 22 renglones del monitoreo fue reportado por la supervisión territorial: SESTAH y la plataforma de claves urgentes aún no se cruzan.</p>`;
+};
+
+V.fondos=()=>{
+  const st=s=>s.tot===0?{t:'Vacío',k:['Caja h. obst','Preclampsia y eclampsia','Psicotropicos y estupefaci'].includes(s.name)?'crit':'rojo'}:(s.tot>500&&s.items.length/s.tot<.2)?{t:'Catálogo copiado',k:'am'}:{t:'Con datos, sin acta',k:'am'};
+  if(S.ffSel===null)S.ffSel=D.ff.findIndex(s=>s.items.length>20);
+  const s=D.ff[S.ffSel];const e=st(s);const fc=ST.ffc[String(S.ffSel)]||{cont:{}};
+  return `<h1>Ningún fondo fijo está listo para operar: ${D.ff.filter(x=>x.tot===0).length} hojas vacías y ninguna con acta de validación</h1>
+  <p class="lead">Fondos fijos de 24 h (archivo ES_FF_Medicamentos). En el corte, enfermería captura lo que contó; el sistema calcula el consumo y la Farmacia hospitalaria surte. El surtimiento descuenta del saldo de la farmacia y repone el fondo del servicio. Si no alcanza, el surtimiento es parcial y lo pendiente queda registrado.</p>
+  <div class="ffg">
+   <div class="ff-lista">${D.ff.map((x,i)=>{const q=st(x);return `<button type="button" data-i="${i}" class="${i===S.ffSel?'on':''}"><span><b>${esc(x.name)}</b><br><span class="nota" style="margin:0">${x.items.length} claves con cantidad de ${fmt(x.tot)} renglones</span></span><span class="chip" style="background:${COL[q.k]}">${q.t}</span></button>`}).join('')}</div>
+   <div>
+    <div class="panel"><b style="font-size:17px">${esc(s.name)}</b> · ${chip(e)}
+     <p class="nota">${s.items.length} claves con dotación · ${s.items.filter(i=>i.m).length} descripciones que no corresponden a la clave · ${s.items.filter(i=>i.t).length} cantidades capturadas como texto · ${s.items.filter(i=>!i.k).length} claves sin CPM${fc.ts?` · último corte ${hora(fc.ts)}`:''}</p>
+     ${s.items.length?'':'<div class="warn" style="margin-top:10px">Hoja sin renglones: capturar y validar la dotación de este servicio antes de operar.</div>'}
+    </div>
+    ${s.items.length?`<div class="tw" style="margin-top:12px"><table><thead><tr><th>Clave</th><th>Descripción del catálogo</th><th class="r">Fondo</th><th class="r">Contada</th><th class="r">A reponer</th><th class="r">Farm. hosp.</th><th>Validación</th></tr></thead><tbody>
+    ${s.items.map((it,j)=>{const cont=fc.cont[j]??it.q;const rep=Math.max(0,it.q-cont);const fh=SAL.FH[it.c]||0;
+      const val=[it.m?'Descripción capturada no corresponde':'',it.t?'Cantidad en texto':'',!it.k?'Sin CPM':''].filter(Boolean);
+      return `<tr><td class="mono">${esc(it.c)}</td><td>${esc(it.cn||it.d)}</td><td class="r">${fmt(it.q)}</td><td class="r"><input type="number" min="0" max="${it.q}" value="${cont}" data-j="${j}" aria-label="Existencia contada ${esc(it.c)}" style="width:84px;min-height:36px;padding:4px 6px"></td><td class="r"><b>${fmt(rep)}</b></td><td class="r ${rep>fh?'neg':''}">${fmt(fh)}</td><td>${val.length?`<span class="c-g">${esc(val.join(' · '))}</span>`:'Correcta'}</td></tr>`}).join('')}</tbody></table></div>
+    <p style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button class="b2" type="button" id="guardaCorte">Guardar corte</button><button class="b" type="button" id="surtir">Surtir desde Farmacia hospitalaria</button></p><div id="solMsg"></div>`:''}
+   </div>
+  </div>`;
+};
+
+V.requerimientos=()=>{
+  const ab=abiertos();const res=D.urg.filter(u=>u.st==='Resuelta');
+  const card=u=>{const n=u.nivel?({Vital:3,Urgente:1,Adicional:0}[u.nivel]):nivelPorDias(u.dsa||0,u.cr);const ent=u.origen==='SIFAR-H'?(u.enterados||{}):((ST.reqst[u.c]||{}).enterados||{});const ex=exT(u.c);
+    return `<div class="t ${u.cr==='Extrema'||u.nivel==='Vital'?'crit':'alta'}"><div class="tt">${esc(u.n)}</div>
+     <div class="meta"><span class="mono">${esc(u.c)}</span> · ${esc(u.um||'')}</div>
+     <div><span class="chip" style="background:${u.cr==='Extrema'||u.nivel==='Vital'?'#621333':'#9b2247'}">${esc(u.nivel||u.cr)}</span> <span class="chip ol">${u.origen==='SIFAR-H'?esc(u.srv)+' · '+hora(u.ts):esc(u.dsa)+' días sin abasto'}</span> <span class="chip ol">${NIV[n][0]} · ${esc(NIV[n][1])}</span></div>
+     <div class="meta">${u.origen==='SIFAR-H'?'Cantidad '+fmt(u.q):'Cantidad mensual '+fmt(u.q)}${u.onc?' · oncológica':''}${u.mot?' · '+esc(u.mot):''} · existencia en el hospital ${fmt(ex)}</div>
+     ${Object.keys(ent).length?`<div class="meta">Enterados: ${Object.entries(ent).map(([k,t])=>esc(quien(k))+' '+hora(t)).join(', ')}</div>`:''}
+     <div class="acc"><button type="button" class="b2" data-ent="${esc(u.key)}" data-o="${u.origen}">Marcar enterado</button><button type="button" class="b" data-res="${esc(u.key)}" data-o="${u.origen}">Confirmar recepción</button></div></div>`};
+  return `<h1>${ab.length} requerimientos abiertos; la alerta sigue en todas las pantallas hasta que el servicio confirme la recepción</h1>
+  <p class="lead">Los abiertos vienen del monitoreo de claves urgentes del 26/11/2026 y de los que se levantan aquí. Se guardan en la base de datos del sistema: todos los usuarios ven la misma alerta. Nivel de escalamiento por días sin abasto: N1 primeras 24 h, N2 hasta 72 h, N3 hasta 6 días, N4 hasta 13 días y N5 después; las EXTREMA empiezan en N2.</p>
+  ${SES.perfil!=='monitor'?'<p><button type="button" class="b" id="nuevoReq">Levantar requerimiento urgente</button></p>':''}
+  <div class="tarjetas">${ab.map(card).join('')}</div>
+  <h2>Resueltas (${res.length+ST.reqs.filter(r=>r.estado==='resuelto').length+Object.values(ST.reqst).filter(x=>x.resuelto).length})</h2>
+  <div class="tarjetas">${[...ST.reqs.filter(r=>r.estado==='resuelto').map(r=>`<div class="t ok"><div class="tt">${esc(r.n)}</div><div class="meta mono">${esc(r.c)} · confirmó ${esc(quien(r.resUid))} ${hora(r.resTs)}</div></div>`),...Object.entries(ST.reqst).filter(([,x])=>x.resuelto).map(([c,x])=>`<div class="t ok"><div class="tt">${esc(IDX[c]?.n||c)}</div><div class="meta mono">${esc(c)} · confirmó ${esc(quien(x.resuelto.uid))} ${hora(x.resuelto.ts)}</div></div>`),...res.map(u=>`<div class="t ok"><div class="tt">${esc(u.n)}</div><div class="meta mono">${esc(u.c)} · resuelta en el monitoreo ${esc(u.res||'')}</div></div>`)].join('')}</div>`;
+};
+
+V.controlados=()=>{
+  const L=D.cat.filter(d=>esCtrl(d.c));
+  const urgC=D.urg.filter(u=>esCtrl(u.c));
+  return `<h1>Psicotrópicos y estupefacientes: ${L.length} claves con lote obligatorio y doble firma</h1>
+  <p class="lead">Claves del grupo 040 del CNIS con su saldo en cada ubicación. Todo movimiento exige lote. Cada transferencia la confirma en el destino un usuario distinto del que envió (doble firma). El fondo fijo de controlados está vacío en el archivo: es la prioridad de la fase 0.</p>
+  ${urgC.map(u=>{const f=IDX[u.c];return `<div class="${u.st==='Sin abasto'?'warn':'ok-msg'}" style="margin-bottom:10px"><b>${esc(u.n)} (${esc(u.c)})</b>: ${u.st==='Sin abasto'?`reportado sin abasto desde hace ${fmt(u.dsa)} días, con ${fmt(exT(u.c))} piezas en el hospital (${fmt(f?dias(f):0)} días de inversión). Requiere acta: o la existencia no está disponible o el reporte está desactualizado.`:'resuelto en el monitoreo.'}</div>`}).join('')}
+  <div class="tw"><table><thead><tr><th>Clave</th><th>Insumo</th><th>Criticidad</th><th class="r">CPM</th><th class="r">Almacén</th><th class="r">Farm. hosp.</th><th class="r">Farm. C.E.</th><th class="r">Días</th><th>Estado</th></tr></thead><tbody>
+  ${L.map(d=>`<tr><td class="mono">${esc(d.c)}</td><td>${esc(d.n)}</td><td>${esc(d.p)}</td><td class="r">${fmt(d.cpm)}</td><td class="r">${fmt(SAL.ALM[d.c])}</td><td class="r">${fmt(SAL.FH[d.c])}</td><td class="r">${fmt(SAL.FCE[d.c])}</td><td class="r">${d.h==='C'?fmt(dias(d)):'—'}</td><td>${chip(estado(d))}</td></tr>`).join('')}</tbody></table></div>`;
+};
+
+V.escalamiento=()=>{
+  const ab=abiertos().filter(u=>u.origen==='Monitoreo');const car=NIV.map(()=>[]);ab.forEach(u=>car[nivelPorDias(u.dsa||0,u.cr)].push(u));
+  return `<h1>${car[4].length} de ${ab.length} claves sin abasto ya deberían estar en el nivel central</h1>
+  <p class="lead">Cada clave avanza de nivel al vencer el plazo del anterior. Con 13 días o más sin resolver llega a N5, donde el sistema prepara el anexo para el oficio al nivel central.</p>
+  <div class="carriles">${NIV.map((n,i)=>`<div class="carril"><h3>${n[0]} · ${esc(n[1])}</h3><div class="q">Plazo: ${esc(n[2])} · ${car[i].length} claves</div>${car[i].map(u=>`<div class="mini"><b>${esc(u.n)}</b>${esc(u.c)} · ${fmt(u.dsa)} días · ${esc(u.cr)}</div>`).join('')||'<div class="q">Sin claves</div>'}</div>`).join('')}</div>
+  <p><button class="b" type="button" id="anexo">Preparar anexo N5 para oficio</button></p><div id="anexoOut"></div>`;
+};
+
+V.escaneo=()=>`<h1>Escaneo: cada lectura confirmada mueve la existencia de la ubicación elegida</h1>
+  <p class="lead">Elija la ubicación y el tipo de movimiento, coloque el cursor en el campo y escanee: el lector USB o Bluetooth funciona como teclado. Acepta claves CNIS y cadenas GS1 con (01) GTIN, (10) lote, (17) caducidad y (21) serie.</p>
+  <div class="filtros"><label>Ubicación<select id="scUb">${UBK.map(u=>`<option value="${u}" ${u===S.scanUb?'selected':''}>${esc(UB[u].n)}</option>`).join('')}</select></label>
+  <label>Movimiento<select id="scTipo">${TIPOS[S.scanUb].filter(t=>!t.dest&&!t.mot&&!t.docReq).map(t=>`<option value="${t.k}" ${t.k===S.scanTipo?'selected':''}>${esc(t.n)}</option>`).join('')}</select></label></div>
+  <input class="scan" id="scan" type="text" autocomplete="off" placeholder="Escanee o escriba y presione Enter" aria-label="Código escaneado">
+  <p style="display:flex;gap:8px;flex-wrap:wrap"><button class="b2" type="button" data-ej="010.000.0615.00">Ejemplo: clave CNIS</button><button class="b2" type="button" data-ej="(01)07501234500012(17)280331(10)25508(21)A1B2">Ejemplo: GS1 (GTIN ficticio)</button></p>
+  <div class="res" id="scanRes"></div>
+  <p class="nota">Para transferencias, salidas a servicio, dispensación y ajustes use el formulario de cada ubicación, porque piden destino o documento. En la aplicación instalada (PWA) también se usa la cámara del teléfono.</p>`;
+function parseGS1(s){const r={};const re=/\((\d{2})\)([^()]+)/g;let m;while((m=re.exec(s)))r[m[1]]=m[2];return Object.keys(r).length?r:null}
+function escanea(v){
+  v=v.trim();if(!v)return;const now=Date.now();
+  if(v===S.lastScan.v&&now-S.lastScan.t<3000){$('#scanRes').innerHTML='<div class="warn">Lectura repetida en menos de 3 segundos: se ignoró para evitar un movimiento duplicado.</div>';return}
+  S.lastScan={v,t:now};const g=parseGS1(v);
+  if(g){const cad=g['17']?`20${g['17'].slice(0,2)}-${g['17'].slice(2,4)}-${g['17'].slice(4,6)}`:'—';
+    $('#scanRes').innerHTML=`<div class="panel"><b>Código GS1 leído</b><table style="margin-top:8px"><tbody><tr><td>GTIN (01)</td><td class="mono">${esc(g['01']||'—')}</td></tr><tr><td>Lote (10)</td><td class="mono">${esc(g['10']||'Capturar a mano')}</td></tr><tr><td>Caducidad (17)</td><td class="mono">${esc(cad)}</td></tr><tr><td>Serie (21)</td><td class="mono">${esc(g['21']||'—')}</td></tr></tbody></table><p class="nota">Este GTIN es ficticio y no está homologado con una clave CNIS: el sistema pide vincularlo antes de mover existencias.</p></div>`;return}
+  const d=D.cat.find(x=>x.c===v||x.c.replace(/\./g,'')===v.replace(/\./g,''));
+  if(!d){$('#scanRes').innerHTML='<div class="warn">La clave no está en el catálogo maestro. Se registra como clave por homologar.</div>';return}
+  const ub=S.scanUb,t=tipoDe(ub,S.scanTipo);
+  $('#scanRes').innerHTML=`<div class="panel"><b>${esc(d.n)}</b><div class="nota mono">${esc(d.c)} · saldo en ${esc(UB[ub].n)}: <b>${fmt(SAL[ub][d.c])}</b></div>
+   <div class="fm" style="margin-top:10px"><div class="dos"><label>Cantidad<input id="scQ" type="number" min="1" value="1"></label><label>Lote<input id="scL" type="text" placeholder="${esCtrl(d.c)?'Obligatorio':'Opcional'}"></label></div>
+   <button class="b" type="button" id="scOk">Confirmar: ${esc(t.n)}</button><div id="scMsg"></div></div></div>`;
+  $('#scOk').addEventListener('click',async()=>{const q=Math.floor(+$('#scQ').value);const lote=$('#scL').value.trim();const msg=m=>$('#scMsg').innerHTML=m;
+    if(!(q>0))return msg('<div class="warn">Cantidad inválida.</div>');if(esCtrl(d.c)&&!lote)return msg('<div class="warn">Los controlados requieren lote.</div>');
+    if(t.s<0&&q>(SAL[ub][d.c]||0))return msg(`<div class="warn">Salida rechazada: saldo ${fmt(SAL[ub][d.c])}.</div>`);
+    if(!puedeUb(ub))return msg(`<div class="warn">Su perfil no puede mover existencias de ${esc(UB[ub].n)}.</div>`);
+    try{const r=await post('movimiento',{ub,tipo:t.k,ref:'Escaneo',items:[{c:d.c,q,lote}]});await sincronizar();msg(`<div class="ok-msg">${esc(r.folio)} registrado. Nuevo saldo en ${esc(UB[ub].n)}: ${fmt(r.saldos[d.c])}.</div>`);$('#scOk').disabled=true}catch(e){msg(`<div class="warn">${esc(e.message)}</div>`)}});
+}
+
+/* ---------- Enrutador y eventos ---------- */
+let VISTA='tablero';
+function ruta(keep){
+  if(!D||!SES)return;
+  const v=location.hash.slice(1)||'tablero';VISTA=V[v]?v:'tablero';S.pend=false;
+  const y=window.scrollY;
+  $$('nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===VISTA));
+  $('#main').innerHTML=V[VISTA]();bind(VISTA);pintaAlerta();contadores();
+  if(keep)window.scrollTo(0,y);
+}
+document.addEventListener('focusout',()=>setTimeout(()=>{if(S.pend&&!(document.activeElement&&/INPUT|SELECT/.test(document.activeElement.tagName)&&document.activeElement.closest('main')))ruta(true)},50));
+function bind(v){
+  $('#bitacora')?.addEventListener('click',async()=>{try{const r=await fetch('/api/bitacora',{headers:{authorization:'Bearer '+TOKEN}});if(!r.ok)throw new Error('Error '+r.status);descarga('bitacora_sifar-h.csv',(await r.text()).replace(/^\ufeff/,''))}catch(e){alert2(e.message)}});
+  if(v==='existencias'){
+    $('#fh').value=S.fh;$('#fe').value=S.fe;$('#fc').value=S.fc;
+    const up=()=>{S.q=$('#fq').value;S.fh=$('#fh').value;S.fe=$('#fe').value;S.fc=$('#fc').value;S.lim=80;pintaEx()};
+    ['#fq','#fh','#fe','#fc','#fg'].forEach(s=>$(s).addEventListener('input',up));
+    $('#sr').addEventListener('input',e=>{S.um.r=+e.target.value;if(S.um.a<=S.um.r){S.um.a=S.um.r+1;$('#sa').value=S.um.a}$('#ur').textContent=S.um.r;$('#ua').textContent=S.um.a;pintaEx()});
+    $('#sa').addEventListener('input',e=>{S.um.a=Math.max(+e.target.value,S.um.r+1);$('#ua').textContent=S.um.a;pintaEx()});
+    pintaEx();
+  }
+  const ubv={almacen:'ALM','farmacia-hospitalaria':'FH','farmacia-consulta':'FCE'}[v];
+  if(ubv&&$('#fMov')){
+    const ub=ubv;
+    $('#mTipo').addEventListener('change',e=>{S.ubQ[ub].tipo=e.target.value;ruta(true)});
+    const sv=()=>{const d=IDX[$('#mClave').value.trim()];$('#mSaldo').innerHTML=d?`${esc(d.n)} · saldo aquí <b>${fmt(SAL[ub][d.c])}</b> · total hospital ${fmt(exT(d.c))}${esCtrl(d.c)?' · <b class="c-g">controlado: lote obligatorio</b>':''}`:''};
+    $('#mClave').addEventListener('input',sv);
+    $('#fMov').addEventListener('submit',e=>{e.preventDefault();registrar(ub)});
+    $('#fCorte').addEventListener('change',e=>{const f=e.target.files[0];if(f)leeCorte(ub,f)});
+  }
+  if(ubv){const ub=ubv;
+    $('#ubQ').addEventListener('change',e=>{S.ubQ[ub].q=e.target.value.trim();ruta(true)});
+    $$('[data-kx]').forEach(b=>b.addEventListener('click',()=>{S.kardexC[ub]=b.dataset.kx;ruta(true)}));
+    $$('[data-rec]').forEach(b=>b.addEventListener('click',()=>recibir(b.dataset.rec,true)));
+    $$('[data-rech]').forEach(b=>b.addEventListener('click',()=>recibir(b.dataset.rech,false)));
+    $('#expUb').addEventListener('click',()=>{const L=Object.entries(SAL[ub]).filter(([,q])=>q!==0);descarga(`existencias_${ub}_${new Date().toISOString().slice(0,10)}.csv`,['Clave,Insumo,Saldo,En transito',...L.map(([c,q])=>[c,'"'+String(IDX[c]?.n||'').replace(/"/g,'""')+'"',q,TRA[ub][c]||0].join(','))].join('\n'))});
+  }
+  if(v==='fondos'){
+    $$('.ff-lista button').forEach(b=>b.addEventListener('click',()=>{S.ffSel=+b.dataset.i;ruta()}));
+    const leeCont=()=>{const c={};$$('input[data-j]').forEach(i=>c[i.dataset.j]=Math.max(0,+i.value||0));return c};
+    $$('input[data-j]').forEach(i=>i.addEventListener('change',()=>{const s=D.ff[S.ffSel];const r=$$('input[data-j]');r.forEach(x=>{const it=s.items[+x.dataset.j];const td=x.closest('tr').children[4];td.innerHTML='<b>'+fmt(Math.max(0,it.q-(+x.value||0)))+'</b>'})}));
+    $('#guardaCorte')?.addEventListener('click',async()=>{try{await post('fondo-corte',{servicio:String(S.ffSel),cont:leeCont()});await sincronizar();$('#solMsg').innerHTML='<div class="ok-msg">Corte del servicio guardado.</div>'}catch(e){$('#solMsg').innerHTML=`<div class="warn">${esc(e.message)}</div>`}});
+    $('#surtir')?.addEventListener('click',async()=>{
+      const s=D.ff[S.ffSel];const cont=leeCont();const items=[],pend=[];const disp={...SAL.FH};
+      s.items.forEach((it,j)=>{const rep=Math.max(0,it.q-(cont[j]??it.q));if(!rep)return;const q=Math.min(rep,Math.max(0,disp[it.c]||0));if(q>0){items.push({c:it.c,q,lote:''});disp[it.c]-=q;cont[j]=(cont[j]??it.q)+q}if(q<rep)pend.push({c:it.c,q:rep-q})});
+      if(!items.length&&!pend.length){$('#solMsg').innerHTML='<div class="nota">El fondo está completo; no hay nada que surtir.</div>';return}
+      if(items.some(i=>esCtrl(i.c))){$('#solMsg').innerHTML='<div class="warn">Hay controlados en el surtimiento: regístrelos uno por uno con lote desde Farmacia hospitalaria.</div>';return}
+      if(!puede('farmacia')){$('#solMsg').innerHTML='<div class="warn">El surtimiento lo registra la Farmacia hospitalaria.</div>';return}
+      try{if(items.length)await post('movimiento',{ub:'FH',tipo:'SRV',dest:s.name,ref:'Reposición de fondo fijo',items});await post('fondo-corte',{servicio:String(S.ffSel),cont});await sincronizar()}catch(e){$('#solMsg').innerHTML=`<div class="warn">${esc(e.message)}</div>`;return}
+      $('#solMsg').innerHTML=`<div class="${pend.length?'warn':'ok-msg'}">${items.length?`Surtidos ${items.length} renglones (${fmt(items.reduce((a,b)=>a+b.q,0))} piezas); ya se descontaron de la Farmacia hospitalaria.`:''} ${pend.length?`${pend.length} renglones quedan pendientes porque la farmacia no tiene saldo suficiente: ${pend.map(p=>esc(p.c)+' ('+fmt(p.q)+')').join(', ')}.`:''}</div>`;
+    });
+  }
+  if(v==='requerimientos'){
+    $('#nuevoReq')?.addEventListener('click',abreDlg);
+    $$('[data-ent]').forEach(b=>b.addEventListener('click',async()=>{try{await post('requerimiento-accion',{key:b.dataset.ent,origen:b.dataset.o,accion:'enterado'});await sincronizar()}catch(e){alert2(e.message)}}));
+    $$('[data-res]').forEach(b=>b.addEventListener('click',async()=>{try{await post('requerimiento-accion',{key:b.dataset.res,origen:b.dataset.o,accion:'resuelto'});await sincronizar()}catch(e){alert2(e.message)}}));
+  }
+  if(v==='escalamiento'){
+    $('#anexo').addEventListener('click',()=>{const L=abiertos().filter(u=>u.origen==='Monitoreo'&&nivelPorDias(u.dsa||0,u.cr)===4);
+      const txt=['Clave\tInsumo\tCriticidad\tDías sin abasto\tCantidad mensual\tExistencia hospital',...L.map(u=>[u.c,u.n,u.cr,u.dsa,u.q,exT(u.c)].join('\t'))].join('\n');
+      $('#anexoOut').innerHTML=`<div class="panel"><b>Anexo de escalamiento N5 · ${L.length} claves</b><pre style="white-space:pre-wrap;font-size:12.5px">${esc(txt)}</pre><button class="b2" type="button" id="copiar">Copiar para el oficio</button> <span id="cpMsg" class="nota"></span></div>`;
+      $('#copiar').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(txt);$('#cpMsg').textContent='Copiado.'}catch(e){$('#cpMsg').textContent='Seleccione el texto y cópielo manualmente.'}})});
+  }
+  if(v==='escaneo'){
+    $('#scUb').addEventListener('change',e=>{S.scanUb=e.target.value;S.scanTipo=TIPOS[S.scanUb].find(t=>!t.dest&&!t.mot&&!t.docReq).k;ruta()});
+    $('#scTipo').addEventListener('change',e=>{S.scanTipo=e.target.value});
+    $('#scan').addEventListener('keydown',e=>{if(e.key==='Enter'){escanea(e.target.value);e.target.value=''}});
+    $$('[data-ej]').forEach(b=>b.addEventListener('click',()=>escanea(b.dataset.ej)));
+    $('#scan').focus();
+  }
+}
+function abreDlg(){$('#dlg').classList.add('on');$('#rSrv').focus()}
+function cierraDlg(){$('#dlg').classList.remove('on')}
+
+function init(d){
+  D=d;IDX=Object.fromEntries(D.cat.map(x=>[x.c,x]));
+  if(!TIPOS.FH.find(t=>t.k==='REC'))0;
+  $('#rSrv').innerHTML=SERV.map(s=>`<option>${esc(s)}</option>`).join('');
+  $('#dlClaves').innerHTML=D.cat.map(c=>`<option value="${esc(c.c)}">${esc(c.n)}</option>`).join('');
+  $('#alertaBtn').addEventListener('click',()=>{location.hash='requerimientos'});
+  $('#rCancel').addEventListener('click',cierraDlg);
+  $('#dlg').addEventListener('click',e=>{if(e.target.id==='dlg')cierraDlg()});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')cierraDlg()});
+  $('#fReq').addEventListener('submit',async e=>{e.preventDefault();
+    const v=$('#rClave').value.trim();const c=IDX[v]||D.cat.find(x=>x.n.toLowerCase()===v.toLowerCase());
+    if(!c){$('#rClave').setCustomValidity('Elija una clave del catálogo');$('#rClave').reportValidity();return}
+    const nivel=$('#rNivel').value;
+    try{await post('requerimiento',{c:c.c,q:+$('#rCant').value,nivel,srv:$('#rSrv').value,mot:$('#rMot').value});cierraDlg();e.target.reset();await sincronizar();location.hash='requerimientos';ruta()}catch(err){$('#rMot').setCustomValidity(err.message);$('#rMot').reportValidity();setTimeout(()=>$('#rMot').setCustomValidity(''),3000)}});
+  $('#rClave').addEventListener('input',e=>e.target.setCustomValidity(''));
+  window.addEventListener('hashchange',()=>ruta());
+  calc();
+}
+if(TOKEN)arrancar();else pantallaLogin();
+}
+</script>
+</body>
+</html>
