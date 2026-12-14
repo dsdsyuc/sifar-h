@@ -4,6 +4,8 @@
 // catálogo por criticidad, CPM por hospital y ubicación, y libro de movimientos con
 // validación de saldo dentro de una transacción.
 import { getDatabase } from "@netlify/database";
+import pg from "pg";
+import { MIGRACIONES } from "./esquema.mjs";
 import crypto from "node:crypto";
 import semilla from "./semilla.json";
 
@@ -62,10 +64,80 @@ const esCtrl = (c) => String(c).startsWith("040.");
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
+/* ---------- Conexión: Supabase (si existe SUPABASE_DB_URL) o Netlify Database ---------- */
+const USA_SUPABASE = !!process.env.SUPABASE_DB_URL;
 let dbCache = null;
 function pool() {
-  if (!dbCache) dbCache = getDatabase(process.env.SIFAR_DB_URL ? { connectionString: process.env.SIFAR_DB_URL } : undefined);
-  return dbCache.pool;
+  if (dbCache) return dbCache;
+  if (USA_SUPABASE) {
+    let url;
+    try { url = new URL(process.env.SUPABASE_DB_URL.trim()); }
+    catch { throw new HttpError(500, "SUPABASE_DB_URL no es una cadena de conexión válida. Copie de nuevo la del Session pooler en Supabase."); }
+    if (url.port === "6543") throw new HttpError(500, "SUPABASE_DB_URL usa el puerto 6543 (Transaction pooler). Use la cadena del Session pooler (puerto 5432).");
+    if (/\[YOUR-PASSWORD\]/i.test(decodeURIComponent(url.password))) throw new HttpError(500, "En SUPABASE_DB_URL falta reemplazar [YOUR-PASSWORD] por la contraseña de la base de datos.");
+    const sinSsl = url.searchParams.get("sslmode") === "disable"; // solo para pruebas locales
+    url.searchParams.delete("sslmode");
+    const ca = process.env.SUPABASE_CA_CERT;
+    // Cada conexión nueva fija el esquema "sifar" antes de atender cualquier consulta
+    class ClienteSifar extends pg.Client {
+      connect(cb) {
+        const p = super.connect().then(() => this.query("SET search_path TO sifar, public"));
+        if (cb) { p.then(() => cb(null, this), (e) => cb(e)); return undefined; }
+        return p;
+      }
+    }
+    dbCache = new pg.Pool({
+      Client: ClienteSifar,
+      connectionString: url.toString(), max: 3, idleTimeoutMillis: 10000, connectionTimeoutMillis: 10000,
+      ssl: sinSsl ? false : ca ? { ca: ca.replace(/\\n/g, "\n"), rejectUnauthorized: true } : { rejectUnauthorized: false },
+    });
+    dbCache.on("error", (e) => console.error("Conexión a Supabase:", e.message));
+  } else {
+    dbCache = getDatabase(process.env.SIFAR_DB_URL ? { connectionString: process.env.SIFAR_DB_URL } : undefined).pool;
+  }
+  return dbCache;
+}
+
+let esquemaListo = !USA_SUPABASE;
+async function asegurarEsquema() {
+  if (esquemaListo) return;
+  const c = await pool().connect();
+  try {
+    await c.query("SELECT pg_advisory_lock(hashtext('sifar-esquema'))");
+    await c.query("CREATE SCHEMA IF NOT EXISTS sifar");
+    await c.query("SET search_path TO sifar, public");
+    await c.query("CREATE TABLE IF NOT EXISTS sifar_migraciones (nombre TEXT PRIMARY KEY, aplicada TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+    const hechas = new Set((await c.query("SELECT nombre FROM sifar_migraciones")).rows.map((r) => r.nombre));
+    for (const m of MIGRACIONES) {
+      if (hechas.has(m.nombre)) continue;
+      await c.query("BEGIN");
+      try {
+        await c.query(m.sql);
+        await c.query("INSERT INTO sifar_migraciones (nombre) VALUES ($1)", [m.nombre]);
+        await c.query("COMMIT");
+      } catch (e) {
+        await c.query("ROLLBACK").catch(() => {});
+        throw new Error(`Migración ${m.nombre}: ${e.message}`);
+      }
+    }
+    // Defensa adicional: RLS activo y sin privilegios para los roles públicos de Supabase
+    await c.query(`DO $$ DECLARE t record; BEGIN
+      FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'sifar' LOOP
+        EXECUTE format('ALTER TABLE sifar.%I ENABLE ROW LEVEL SECURITY', t.tablename);
+      END LOOP;
+      REVOKE ALL ON SCHEMA sifar FROM PUBLIC;
+      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        REVOKE ALL ON SCHEMA sifar FROM anon; REVOKE ALL ON ALL TABLES IN SCHEMA sifar FROM anon;
+      END IF;
+      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        REVOKE ALL ON SCHEMA sifar FROM authenticated; REVOKE ALL ON ALL TABLES IN SCHEMA sifar FROM authenticated;
+      END IF;
+    END $$`);
+    esquemaListo = true;
+  } finally {
+    await c.query("SELECT pg_advisory_unlock(hashtext('sifar-esquema'))").catch(() => {});
+    c.release();
+  }
 }
 const q = (text, params) => pool().query(text, params);
 const nuevoId = (p) => `${p}-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
@@ -75,6 +147,7 @@ const texto = (v, max = 200) => String(v ?? "").trim().slice(0, max);
 let sembrado = false;
 async function asegurarBase() {
   if (sembrado) return;
+  await asegurarEsquema();
   const c = await pool().connect();
   try {
     await c.query("BEGIN");
@@ -138,11 +211,13 @@ function passTemporal() {
   for (const b of crypto.randomBytes(12)) s += a[b % a.length];
   return s.slice(0, 4) + "-" + s.slice(4, 8) + "-" + s.slice(8, 12) + "7";
 }
+let firmaCache = null;
 async function secreto() {
   const env = process.env.SIFAR_SECRETO;
   if (env && env.length >= 32) return env;
+  if (firmaCache) return firmaCache;
   await asegurarBase();
-  return await cfg("firma");
+  return (firmaCache = await cfg("firma"));
 }
 const b64 = (s) => Buffer.from(s).toString("base64url");
 async function firmar(payload) {
@@ -247,7 +322,15 @@ async function cambiarPassword(req, u) {
 const vistaSesion = (u) => ({ id: u.id, usuario: u.usuario, nombre: u.nombre, perfil: u.perfil_id, perfilNombre: u.perfil_nombre, permisos: u.permisos, servicios: u.servicios, debeCambiar: u.debe_cambiar, clues: u.clues });
 
 /* ---------- Datos de referencia ---------- */
-async function datos() {
+async function revisiones() {
+  const r = await q("SELECT nombre, rev::text AS rev, clock_timestamp() AS ahora FROM revisiones");
+  const o = Object.fromEntries(r.rows.map((x) => [x.nombre, x.rev]));
+  o.ahora = r.rows[0] ? new Date(r.rows[0].ahora).toISOString() : new Date().toISOString();
+  return o;
+}
+async function datos(url) {
+  const R = await revisiones();
+  if (url.searchParams.get("rev") === R.datos) return json({ sinCambios: true, rev: R.datos });
   const [cat, cpm, srv, ff, um] = await Promise.all([
     q("SELECT * FROM catalogo WHERE activo ORDER BY clave"),
     q("SELECT ubicacion, clave, cpm::float AS cpm FROM cpm WHERE clues=$1", [CLUES]),
@@ -258,6 +341,7 @@ async function datos() {
   const cpmH = {}, cpmUb = { ALM: {}, FH: {}, FCE: {} };
   for (const r of cpm.rows) (r.ubicacion === "*" ? cpmH : (cpmUb[r.ubicacion] ||= {}))[r.clave] = r.cpm;
   return json({
+    rev: R.datos,
     clues: CLUES,
     cat: cat.rows.map((r) => {
       const h = semilla.haeao[r.clave] || {};
@@ -269,41 +353,65 @@ async function datos() {
     permisosCatalogo: PERMISOS,
   });
 }
-async function estado(u) {
+async function estado(u, url) {
   const iso = (d) => (d ? new Date(d).toISOString() : null);
-  const [mv, co, rq, me, fc, sol] = await Promise.all([
-    q("SELECT * FROM movimientos WHERE clues=$1 ORDER BY ts", [CLUES]),
-    q("SELECT * FROM cortes WHERE clues=$1", [CLUES]),
-    q("SELECT * FROM requerimientos WHERE clues=$1 ORDER BY ts DESC", [CLUES]),
-    q("SELECT * FROM monitoreo_estado"),
-    q("SELECT * FROM fondo_corte"),
-    q("SELECT * FROM fondo_fijo_solicitudes ORDER BY ts DESC LIMIT 300"),
-  ]);
-  return json({
-    movs: mv.rows.map((m) => ({ id: m.id, ts: iso(m.ts), ub: m.ub, tipo: m.tipo, folio: m.folio, uid: m.usuario, ref: m.ref, mot: m.mot, dest: m.dest, estado: m.estado, recTs: iso(m.rec_ts), recUid: m.rec_usuario, items: m.items })),
-    cortes: Object.fromEntries(co.rows.map((c) => [c.ub, { ts: iso(c.ts), archivo: c.archivo, hash: c.hash, uid: c.usuario, items: c.items, base: c.base }])),
-    reqs: rq.rows.map((r) => ({ id: r.id, ts: iso(r.ts), c: r.clave, n: r.nombre, q: r.cantidad, nivel: r.nivel, cr: r.criticidad, srv: r.servicio, srvId: r.servicio_id, mot: r.motivo, uid: r.usuario, estado: r.estado, enterados: r.enterados, resTs: iso(r.res_ts), resUid: r.res_usuario })),
-    reqst: Object.fromEntries(me.rows.map((r) => [r.clave, { enterados: r.enterados, resuelto: r.res_ts ? { uid: r.res_usuario, ts: iso(r.res_ts) } : undefined }])),
-    ffc: Object.fromEntries(fc.rows.map((f) => [f.servicio, { ts: iso(f.ts), uid: f.usuario, cont: f.contada }])),
-    ffSol: sol.rows.map((s) => ({ id: s.id, srvId: s.servicio_id, ts: iso(s.ts), uid: s.usuario, cambios: s.cambios, motivo: s.motivo, estado: s.estado, resuelve: s.resuelve, resTs: iso(s.resuelve_ts), nota: s.nota })),
-    servidor: new Date().toISOString(),
-  });
+  const R = await revisiones();
+  const p = url.searchParams;
+  const mismoE = p.get("rev") === R.estado, mismoC = p.get("revc") === R.cortes;
+  if (mismoE && mismoC) return json({ sinCambios: true, revd: R.datos });
+  const desde = p.get("desde") && !isNaN(Date.parse(p.get("desde"))) ? new Date(p.get("desde")).toISOString() : null;
+  const out = { rev: R.estado, revc: R.cortes, revd: R.datos, ahora: R.ahora, servidor: R.ahora };
+  if (!mismoC) {
+    const co = await q("SELECT * FROM cortes WHERE clues=$1", [CLUES]);
+    out.cortes = Object.fromEntries(co.rows.map((c) => [c.ub, { ts: iso(c.ts), archivo: c.archivo, hash: c.hash, uid: c.usuario, items: c.items, base: c.base }]));
+  }
+  if (!mismoE) {
+    // Con "desde" solo viajan los movimientos nuevos o modificados (con 2 minutos de traslape por seguridad).
+    // Sin "desde" viaja lo necesario para los saldos: lo posterior al último corte de cada ubicación y lo que sigue en tránsito.
+    const mvSql = desde
+      ? ["SELECT * FROM movimientos WHERE clues=$1 AND actualizado > $2::timestamptz - interval '2 minutes' ORDER BY ts", [CLUES, desde]]
+      : [`SELECT m.* FROM movimientos m
+          LEFT JOIN cortes co ON co.clues=m.clues AND co.ub=m.ub
+          LEFT JOIN cortes cd ON cd.clues=m.clues AND cd.ub=m.dest
+          WHERE m.clues=$1 AND (co.ts IS NULL OR m.ts > co.ts OR m.estado='transito' OR (m.rec_ts IS NOT NULL AND (cd.ts IS NULL OR m.rec_ts > cd.ts)))
+          ORDER BY m.ts`, [CLUES]];
+    const [mv, rq, me, fc, sol] = await Promise.all([
+      q(...mvSql),
+      q("SELECT * FROM requerimientos WHERE clues=$1 AND (estado <> 'resuelto' OR ts > NOW() - interval '30 days') ORDER BY ts DESC", [CLUES]),
+      q("SELECT * FROM monitoreo_estado"),
+      q("SELECT * FROM fondo_corte"),
+      q("SELECT * FROM fondo_fijo_solicitudes ORDER BY ts DESC LIMIT 300"),
+    ]);
+    out.parcial = !!desde;
+    out.movs = mv.rows.map((m) => ({ id: m.id, ts: iso(m.ts), ub: m.ub, tipo: m.tipo, folio: m.folio, uid: m.usuario, ref: m.ref, mot: m.mot, dest: m.dest, estado: m.estado, recTs: iso(m.rec_ts), recUid: m.rec_usuario, items: m.items }));
+    out.reqs = rq.rows.map((r) => ({ id: r.id, ts: iso(r.ts), c: r.clave, n: r.nombre, q: r.cantidad, nivel: r.nivel, cr: r.criticidad, srv: r.servicio, srvId: r.servicio_id, mot: r.motivo, uid: r.usuario, estado: r.estado, enterados: r.enterados, resTs: iso(r.res_ts), resUid: r.res_usuario }));
+    out.reqst = Object.fromEntries(me.rows.map((r) => [r.clave, { enterados: r.enterados, resuelto: r.res_ts ? { uid: r.res_usuario, ts: iso(r.res_ts) } : undefined }]));
+    out.ffc = Object.fromEntries(fc.rows.map((f) => [f.servicio, { ts: iso(f.ts), uid: f.usuario, cont: f.contada }]));
+    out.ffSol = sol.rows.map((s) => ({ id: s.id, srvId: s.servicio_id, ts: iso(s.ts), uid: s.usuario, cambios: s.cambios, motivo: s.motivo, estado: s.estado, resuelve: s.resuelve, resTs: iso(s.resuelve_ts), nota: s.nota }));
+  }
+  return json(out);
 }
 
 /* ---------- Libro de movimientos ---------- */
 async function saldos(c, ub, claves) {
-  const r = await c.query("SELECT ts, items FROM cortes WHERE clues=$1 AND ub=$2", [CLUES, ub]);
+  // Solo se leen de la base las claves que intervienen en la operación, no el corte ni el historial completos
+  const r = await c.query(
+    "SELECT ts, (SELECT jsonb_object_agg(k, items->k) FROM unnest($3::text[]) k WHERE items ? k) AS items FROM cortes WHERE clues=$1 AND ub=$2",
+    [CLUES, ub, claves]
+  );
   const corte = r.rows[0];
   const cts = corte ? corte.ts : new Date(0);
   const out = {};
-  for (const k of claves) out[k] = corte ? Number(corte.items[k] || 0) : 0;
+  for (const k of claves) out[k] = corte ? Number((corte.items || {})[k] || 0) : 0;
   const m = await c.query(
-    "SELECT ub, tipo, dest, estado, ts, rec_ts, items FROM movimientos WHERE clues=$1 AND ((ub=$2 AND ts>$3) OR (dest=$2 AND estado='recibido' AND rec_ts>$3))",
-    [CLUES, ub, cts]
+    `SELECT m.ub, m.tipo, m.dest, m.estado, m.ts, m.rec_ts, e AS it
+     FROM movimientos m CROSS JOIN LATERAL jsonb_array_elements(m.items) e
+     WHERE m.clues=$1 AND ((m.ub=$2 AND m.ts>$3) OR (m.dest=$2 AND m.estado='recibido' AND m.rec_ts>$3)) AND e->>'c' = ANY($4::text[])`,
+    [CLUES, ub, cts, claves]
   );
   for (const mv of m.rows) {
     const t = TIPOS[mv.ub]?.[mv.tipo] || { s: 0 };
-    for (const it of mv.items) {
+    for (const it of [mv.it]) {
       if (!(it.c in out)) continue;
       const qn = Number(it.q) || 0;
       if (mv.ub === ub && mv.ts > cts) out[it.c] += t.s === 0 ? qn : t.s * qn;
@@ -687,8 +795,8 @@ export default async (req) => {
     if (u.debe_cambiar) throw new HttpError(428, "Debe cambiar su contraseña temporal antes de continuar.");
     exigir(u, "consultar");
     const rutas = {
-      "GET datos": () => datos(),
-      "GET estado": () => estado(u),
+      "GET datos": () => datos(new URL(req.url)),
+      "GET estado": () => estado(u, new URL(req.url)),
       "POST movimiento": () => movimiento(req, u),
       "POST recibir": () => recibir(req, u),
       "POST corte": () => corte(req, u),

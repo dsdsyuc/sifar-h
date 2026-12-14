@@ -1,7 +1,7 @@
 # SIFAR-H · configuración de Netlify
 [build]
   publish = "public"
-  command = "echo 'Sin compilación: sitio estático + funciones'"
+  command = "node scripts/generar-esquema.mjs"
 
 [functions]
   directory = "netlify/functions"

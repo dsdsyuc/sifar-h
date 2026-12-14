@@ -43,7 +43,7 @@ async function api(ruta, opts = {}) {
 }
 const post = (ruta, body) => api(ruta, { method: "POST", body: JSON.stringify(body) });
 function guardaToken(t) { TOKEN = t; try { t ? sessionStorage.setItem("sifar_token", t) : sessionStorage.removeItem("sifar_token"); } catch (e) {} }
-function salir(msg) { guardaToken(null); SES = null; clearInterval(SYNC); pantallaLogin(msg); }
+function salir(msg) { guardaToken(null); SES = null; clearInterval(SYNC); Object.assign(ST, { rev: null, revc: null, ahora: null, movs: [] }); pantallaLogin(msg); }
 
 /* ---------- Pantallas de acceso ---------- */
 function mostrarApp(si) {
@@ -107,21 +107,67 @@ async function arrancar() {
   try { SES = await api("sesion"); } catch (e) { return; }
   if (SES.debeCambiar) return pantallaCambio();
   try { await cargarDatos(); } catch (e) { return pantallaLogin("No se pudieron cargar los datos: " + e.message); }
-  mostrarApp(true); pintaNav(); await sincronizar();
-  clearInterval(SYNC); SYNC = setInterval(() => { if (!document.hidden) sincronizar(); }, 30000);
+  Object.assign(ST, { rev: null, revc: null, ahora: null });
+  mostrarApp(true); pintaNav(); ULT = Date.now(); PAUSA = false; await sincronizar();
+  clearInterval(SYNC);
+  SYNC = setInterval(() => {
+    if (document.hidden || !SES) return;
+    if (Date.now() - ULT > INACTIVIDAD) { if (!PAUSA) { PAUSA = true; pintaModo(); } return; }
+    sincronizar();
+  }, 30000);
 }
+/* Ahorro de consumo: la actualización automática se pausa tras 5 minutos sin actividad
+   y se reanuda al mover el ratón, tocar la pantalla o pulsar una tecla. */
+const INACTIVIDAD = 5 * 60e3;
+let ULT = Date.now(), PAUSA = false, ULTSYNC = null;
+["mousemove", "keydown", "click", "touchstart", "scroll"].forEach((ev) => document.addEventListener(ev, () => {
+  ULT = Date.now();
+  if (PAUSA && SES && D) { PAUSA = false; sincronizar(); }
+}, { passive: true }));
+document.addEventListener("visibilitychange", () => { if (!document.hidden && SES && D) { ULT = Date.now(); PAUSA = false; sincronizar(); } });
+function pintaModo(error) {
+  if (!SES) return;
+  const est = error ? `<b>No se pudo sincronizar: ${esc(error)}</b>` : PAUSA ? "<b>Actualización en pausa por inactividad</b>: mueva el ratón o pulse una tecla para reanudar" : `sincronizado ${ULTSYNC ? ULTSYNC.toLocaleTimeString("es-MX") : ""}`;
+  $("#modo").innerHTML = `${esc(SES.nombre)} · ${esc(SES.perfilNombre)} · ${est} · <a href="#cuenta">Mi contraseña</a> · <a href="#" id="salir">Cerrar sesión</a>`;
+  $("#salir").addEventListener("click", (ev) => { ev.preventDefault(); salir(); });
+}
+const LS = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { try { localStorage.removeItem(k); } catch (e2) {} } },
+};
 async function cargarDatos() {
-  D = await api("datos");
+  // El catálogo (más de 600 KB) se guarda en el navegador y solo se descarga de nuevo si cambió
+  const cache = LS.get("sifar_datos");
+  const r = await api("datos" + (cache && cache.rev ? "?rev=" + encodeURIComponent(cache.rev) : ""));
+  if (r.sinCambios && cache && cache.d) D = cache.d;
+  else { D = r.sinCambios ? await api("datos") : r; LS.set("sifar_datos", { rev: D.rev, d: D }); }
   IDX = Object.fromEntries(D.cat.map((x) => [x.c, x]));
   $("#dlClaves").innerHTML = D.cat.map((c) => `<option value="${esc(c.c)}">${esc(c.n)}</option>`).join("");
 }
+let SINCRONIZANDO = false;
 async function sincronizar() {
+  if (SINCRONIZANDO) return;
+  SINCRONIZANDO = true;
   try {
-    const e = await api("estado"); Object.assign(ST, e);
-    $("#modo").innerHTML = `${esc(SES.nombre)} · ${esc(SES.perfilNombre)} · sincronizado ${new Date().toLocaleTimeString("es-MX")} · <a href="#cuenta">Mi contraseña</a> · <a href="#" id="salir">Cerrar sesión</a>`;
-    $("#salir").addEventListener("click", (ev) => { ev.preventDefault(); salir(); });
-    cambio();
-  } catch (e) { if (TOKEN && SES) $("#modo").textContent = "No se pudo sincronizar con el servidor: " + e.message; }
+    // Se envían las revisiones que ya se tienen: el servidor responde "sin cambios" o solo lo nuevo
+    const qs = ST.rev ? `?rev=${encodeURIComponent(ST.rev)}&revc=${encodeURIComponent(ST.revc)}&desde=${encodeURIComponent(ST.ahora || "")}` : "";
+    const e = await api("estado" + qs);
+    let hubo = false;
+    if (e.revd && D && e.revd !== D.rev) { await cargarDatos(); hubo = true; }
+    if (!e.sinCambios) {
+      if (e.cortes) ST.cortes = e.cortes;
+      if (e.movs) {
+        if (e.parcial) { const ix = new Map(ST.movs.map((m) => [m.id, m])); e.movs.forEach((m) => ix.set(m.id, m)); ST.movs = [...ix.values()]; }
+        else ST.movs = e.movs;
+      }
+      ["reqs", "reqst", "ffc", "ffSol"].forEach((k) => { if (e[k]) ST[k] = e[k]; });
+      Object.assign(ST, { rev: e.rev, revc: e.revc, ahora: e.ahora });
+      hubo = true;
+    }
+    ULTSYNC = new Date(); pintaModo();
+    if (hubo) cambio();
+  } catch (e) { if (TOKEN && SES) pintaModo(e.message); }
+  finally { SINCRONIZANDO = false; }
 }
 
 /* ---------- Saldos y estado por criticidad ---------- */
